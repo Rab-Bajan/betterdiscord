@@ -6,7 +6,7 @@ import type { EconomyUpdate, InspectionPayload } from './economy/Economy.ts';
 import type { LogisticsTelemetry, LogisticsUpdate } from './logistics/LogisticsWorld.ts';
 import type {
   DebrisChunkUpdate, DistrictUnlockedPayload, InitStatePayload, PlayerSnapshot, ScaleWeighedPayload, StructureSpawnedPayload,
-  SweepersKickedPayload, SweepersSessionSummary, SweepersSessionUpdate, TickSyncPayload
+  SweepersKickedPayload, SweepersSessionSummary, SweepersSessionUpdate, TickSyncPayload, VoiceShoutPayload
 } from './types.ts';
 import type { RobotUpdate } from './robots/RobotWorld.ts';
 import type { VehicleUpdate } from './vehicles/VehicleWorld.ts';
@@ -51,6 +51,8 @@ export interface SweepersEvents {
   vehicleUpdate(channelId: string, payload: VehicleUpdate): void;
   /** `miskolc:robot_update` to the world, at most once per tick (Phase G). */
   robotUpdate(channelId: string, payload: RobotUpdate): void;
+  /** `miskolc:voice_shout` to the world, the shouter included (Phase H). */
+  voiceShout(channelId: string, payload: VoiceShoutPayload): void;
 }
 
 /** {@link SweepersEvents} over socket.io. */
@@ -136,6 +138,10 @@ export class SweepersBroadcaster implements SweepersEvents {
 
   robotUpdate(channelId: string, payload: RobotUpdate): void {
     this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.robotUpdate, payload);
+  }
+
+  voiceShout(channelId: string, payload: VoiceShoutPayload): void {
+    this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.voiceShout, payload);
   }
 
   /** To the voice channel and the world's players (as phobia does), not the whole server. */

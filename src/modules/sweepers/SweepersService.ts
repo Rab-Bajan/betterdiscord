@@ -12,7 +12,7 @@ import { parsePersonal } from './debris/personal.ts';
 import type { PersonalData } from './debris/personal.ts';
 import type { BuyRequest } from './debris/shop.ts';
 import type {
-  LogisticsAction, PlaceStructure, PlayerAction, PlayerInput, RobotAction, RobotCommand, SweepHit, VehicleAction, VehicleDrive, VehicleEnter
+  LogisticsAction, PlaceStructure, PlayerAction, PlayerInput, RobotAction, RobotCommand, SweepHit, VehicleAction, VehicleDrive, VehicleEnter, VoiceShout
 } from './payloads.ts';
 import type { SweepersSessionSummary } from './types.ts';
 
@@ -264,6 +264,14 @@ export class SweepersService {
   fleetStats(socketId: string, channelId: string): { ok: true; days: DayRow[] } {
     const { room } = this.#playerOf(socketId, channelId);
     return { ok: true, days: room.economy.fleetDays() };
+  }
+
+  /** `miskolc:voice_shout`: broadcast to the world with the server's pose of the shouter (not persisted). */
+  voiceShout(socketId: string, shout: VoiceShout): { ok: true } {
+    const { player } = this.#playerOf(socketId, shout.channelId);
+    const round = (m: number): number => Math.round(m * 100) / 100;
+    this.#events.voiceShout(shout.channelId, { id: player.id, line: shout.line, x: round(player.pose.x), z: round(player.pose.z) });
+    return { ok: true };
   }
 
   /** Throws `notInRoom` unless the socket plays in the channel's world. */

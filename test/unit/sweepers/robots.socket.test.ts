@@ -16,6 +16,7 @@ import type { LogisticsUpdate } from '../../../src/modules/sweepers/logistics/Lo
 import { LANDMARK_HOPPER, TYPE } from '../../../src/modules/sweepers/logistics/tables.ts';
 import type { RobotRow, RobotUpdate } from '../../../src/modules/sweepers/robots/RobotWorld.ts';
 import { ALERT, RS } from '../../../src/modules/sweepers/robots/tables.ts';
+import { InputRateLimiter } from '../../../src/modules/sweepers/InputRateLimiter.ts';
 import { SweepersBroadcaster } from '../../../src/modules/sweepers/SweepersBroadcaster.ts';
 import { SweepersController } from '../../../src/modules/sweepers/SweepersController.ts';
 import { ensureSweepersSchema } from '../../../src/modules/sweepers/sweepersModule.ts';
@@ -40,7 +41,7 @@ const sweepers: ModuleFactory<'sweepers'> = (deps) => {
   const own = new SweepersService({ store: new SweepersRepository(deps.database), events: new SweepersBroadcaster(deps.io), logger });
   service = own;
   return {
-    controller: new SweepersController(own, deps.users, voiceChannels, logger),
+    controller: new SweepersController(own, deps.users, voiceChannels, logger, undefined, undefined, { shout: new InputRateLimiter(0.5, 2, () => 0) }),
     dispose: () => own.dispose(),
     api: { getSweepersSessions: () => own.summaries(), getSession: (channelId: string) => own.summaryOf(channelId) }
   };
@@ -138,4 +139,31 @@ test('dock → buy Béla → dispatch → binFull → unload into the landmark h
   assert.equal(stats['ok'], true);
   assert.ok((days.at(-1)?.[2] ?? 0) > 0, JSON.stringify(days));
   client.close();
+});
+
+// Phase H: one shout reaches every socket of the world (sender included) with the shouter's id and server pose;
+// the shout bucket (clock frozen in the module above: burst 2) refuses the 3rd silently; a guard failure is a validation ack.
+test('voice_shout: A shouts line 5 → both sockets receive { id: A, line: 5, x, z }; 3rd shout refused; bad line refused', async () => {
+  const a = await t.joinAsGuest('SwShoutA');
+  const b = await t.joinAsGuest('SwShoutB');
+  const initA = waitFor<InitStatePayload>(a.client, 'miskolc:init_state');
+  assert.deepEqual(await ack(a.client, 'miskolc:join_room', { channelId: ROOM }), { ok: true });
+  const selfA = (await initA).selfId;
+  assert.deepEqual(await ack(b.client, 'miskolc:join_room', { channelId: ROOM }), { ok: true });
+  const pose = service?.room(ROOM)?.bySocket(a.client.id ?? '')?.pose;
+  assert.ok(pose);
+  const expected = { id: selfA, line: 5, x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 };
+  const gotA = waitFor<unknown>(a.client, 'miskolc:voice_shout');
+  const gotB = waitFor<unknown>(b.client, 'miskolc:voice_shout');
+  assert.deepEqual(await ack(a.client, 'miskolc:voice_shout', { channelId: ROOM, line: 5 }), { ok: true });
+  assert.deepEqual(await gotA, expected);
+  assert.deepEqual(await gotB, expected);
+  assert.equal((await ack(a.client, 'miskolc:voice_shout', { channelId: ROOM, line: 0 }))['ok'], true);
+  const limited = await ack(a.client, 'miskolc:voice_shout', { channelId: ROOM, line: 1 });
+  assert.equal(limited['ok'], false);
+  assert.equal(limited['code'], 'SWEEPERS_RATE_LIMITED');
+  const bad = await ack(b.client, 'miskolc:voice_shout', { channelId: ROOM, line: 9 });
+  assert.deepEqual([bad['ok'], bad['code']], [false, 'VALIDATION_ERROR']);
+  a.client.close();
+  b.client.close();
 });

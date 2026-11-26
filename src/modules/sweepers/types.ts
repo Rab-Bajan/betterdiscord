@@ -55,8 +55,17 @@ export const SWEEPERS_EVENTS = Object.freeze({
   robotCommand: 'miskolc:robot_command',
   robotAction: 'miskolc:robot_action',
   fleetStats: 'miskolc:fleet_stats',
-  robotUpdate: 'miskolc:robot_update'
+  robotUpdate: 'miskolc:robot_update',
+  voiceShout: 'miskolc:voice_shout'
 } as const);
+
+/** `miskolc:voice_shout` to the world (Phase H): the shouter's short id, the wheel line 0..7 and the server pose (m, 0.01). */
+export interface VoiceShoutPayload {
+  id: number;
+  line: number;
+  x: number;
+  z: number;
+}
 
 /** Position, heading and activity of a player. */
 export interface Pose {

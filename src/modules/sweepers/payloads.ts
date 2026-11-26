@@ -371,3 +371,18 @@ export function parseRobotAction(payload: unknown): RobotAction {
   const reader = PayloadReader.strict(payload);
   return { channelId: reader.requireString('channelId', CHANNEL_ID), id: reader.requireInt('id', { min: 1, max: ROBOT.maxId }), kind: reader.requireEnum('kind', ['free'] as const) };
 }
+
+/** The shout wheel has 8 sectors (H.8). */
+export const SHOUT_LINES = 8;
+
+/** `miskolc:voice_shout`. */
+export interface VoiceShout {
+  channelId: string;
+  line: number;
+}
+
+/** Parses `{ channelId, line: 0..7 }`. */
+export function parseVoiceShout(payload: unknown): VoiceShout {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), line: reader.requireInt('line', { min: 0, max: SHOUT_LINES - 1 }) };
+}
