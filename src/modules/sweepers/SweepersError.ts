@@ -93,7 +93,17 @@ export const SWEEPERS_ERRORS = Object.freeze({
   noHorn: 'Ezen nincs légkürt.',
   nothingToRepair: 'Ezen nincs mit javítani.',
   exitBlocked: 'Itt nem tudsz kiszállni – állj odébb a járművel.',
-  slotBlocked: 'A jármű helyét elfoglalja egy épületelem – előbb bontsd le.'
+  slotBlocked: 'A jármű helyét elfoglalja egy épületelem – előbb bontsd le.',
+  // Phase G (plan G.8).
+  unknownRobot: 'Nincs ilyen robot.',
+  wrongCommand: 'Ez a robot ezt nem tudja.',
+  robotJammed: 'A robot beragadt – előbb szabadítsd ki (E).',
+  robotLowEnergy: 'Túl alacsony az energiája – várd meg, míg feltölt.',
+  noRoute: 'Oda nem vezet út.',
+  nothingToFree: 'Ennek a robotnak nincs baja.',
+  fleetFull: 'Ebből a robotból nem lehet több a szobában.',
+  noFreeDock: 'Nincs szabad robotdokkoló – építs egyet.',
+  dockInUse: 'Ezt a dokkolót egy robot használja.'
 });
 
 /** A refusal with the D.8 / C.8 text of `key` (`SWEEPERS_REFUSED`). */

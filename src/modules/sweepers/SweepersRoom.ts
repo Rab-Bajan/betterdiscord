@@ -33,12 +33,15 @@ import {
 import { districtAt, HEX_CELLS, initialCleanliness } from './hexGrid.ts';
 import { MAX_SPEED, SPEED_TOLERANCE } from './motion.ts';
 import type { MoveWorld } from './motion.ts';
-import type { LogisticsAction, PlayerAction, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
+import type { LogisticsAction, PlayerAction, RobotCommand, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
 import { hashString, Rng } from './random.ts';
 import { refusal, SWEEPERS_ERRORS, SweepersError } from './SweepersError.ts';
 import { DISTRICT_IDS, unlockedFor } from './progression.ts';
 import { parseRoomState, serialiseRoomState } from './roomState.ts';
 import { WeatherScheduler } from './weather.ts';
+import { encodeRobots, restoreRobots } from './robots/persist.ts';
+import { RobotWorld } from './robots/RobotWorld.ts';
+import type { RobotAck, RobotUpdate } from './robots/RobotWorld.ts';
 import { encodeVehicles, restoreVehicles } from './vehicles/persist.ts';
 import { vehicleType } from './vehicles/tables.ts';
 import { VehicleWorld } from './vehicles/VehicleWorld.ts';
@@ -183,10 +186,17 @@ export class SweepersRoom {
   logisticsChance: (p: number) => boolean;
   /** Puncture draw (103); tests replace it. */
   vehicleChance: (p: number) => boolean;
+  /** The robots (Phase G). */
+  readonly robots: RobotWorld;
+  /** Robot jam draw (114) and Béla's turns (106); tests replace them. */
+  robotChance: (p: number) => boolean;
+  robotRandom: () => number;
   /** Rows dropped while loading the network (the service logs them). */
   readonly loadWarnings: string[];
-  /** The stored structure rows could not be read: structure saves are skipped so they are never overwritten. */
+  /** The stored structure rows could not be read: structure saves are skipped so they are never overwritten (and the robots blob is kept as loaded). */
   structuresUnreadable = false;
+  /** The stored `robots` blob as loaded: written back unchanged while the structures (their docks) are unreadable. */
+  readonly #robotsBlob: unknown;
   readonly #telemetry = new Set<number>();
   #telemetryAt = -Infinity;
   #logisticsBlob: Record<string, unknown> | null = null;
@@ -242,10 +252,22 @@ export class SweepersRoom {
       drizzle: () => this.#weather.kind === 'drizzle', chance: (p) => this.vehicleChance(p), credit: (d, kg) => this.economy.credit(d, kg),
       player: (id) => this.#players.get(id)
     });
+    const robotRng = new Rng(hashString(`${channelId}:robots:${now}`));
+    this.robotChance = (p) => robotRng.chance(p);
+    this.robotRandom = () => robotRng.next();
+    this.robots = new RobotWorld({
+      debris: this.debris, logistics: this.logistics, moveWorld: this.moveWorld, unlocked: this.#unlocked, purse: this,
+      drizzle: () => this.#weather.kind === 'drizzle', chance: (p) => this.robotChance(p), random: () => this.robotRandom(),
+      credit: (d, kg) => this.economy.credit(d, kg, true), pf: () => this.economy.grid.pf, player: (id) => this.#players.get(id),
+      players: () => this.#players.values()
+    });
+    this.economy.day = this.#clock.read(now).day;
+    this.#robotsBlob = world.robots;
     this.loadWarnings = [
       ...loadStructures(this.logistics, placement, structures, channelId),
       ...restoreLogistics(this.logistics, world.logistics),
-      ...restoreVehicles(this.vehicles, world.vehicles, now)
+      ...restoreVehicles(this.vehicles, world.vehicles, now),
+      ...restoreRobots(this.robots, world.robots, this.logistics.structures, now)
     ];
     this.debris.respawnFactor = (hex) => this.logistics.fenceFactor(hex);
   }
@@ -417,7 +439,8 @@ export class SweepersRoom {
       debris: { gen: DEBRIS_GEN, origin: GRID_ORIGIN, chunkM: CHUNK_M, cellM: CELL_M, n: CHUNKS_N, loadM: LOAD_RADIUS_M },
       logistics: this.logistics.initPayload(),
       economy: this.economy.initPayload(this.teamFunds, now, this.connectedCount),
-      vehicles: this.vehicles.rows(now)
+      vehicles: this.vehicles.rows(now),
+      robots: this.robots.initPayload()
     };
   }
 
@@ -438,7 +461,9 @@ export class SweepersRoom {
       debris: this.debris.record(),
       logistics: this.#logisticsRecord(),
       economy: this.economy.record(),
-      vehicles: encodeVehicles(this.vehicles)
+      vehicles: encodeVehicles(this.vehicles),
+      // Without the docks every robot row was dropped on load: never overwrite the stored fleet with that.
+      robots: this.structuresUnreadable ? this.#robotsBlob : encodeRobots(this.robots)
     });
     return { roomId: this.channelId, state, cleanliness, teamFunds: this.teamFunds, lastSaved: now };
   }
@@ -520,6 +545,10 @@ export class SweepersRoom {
       if (!atWorkbench(layout, player.pose.x, player.pose.z)) throw refuse('notAtWorkbench');
       if (request.item === 'vehicle') this.vehicles.buy(request.tier ?? 0, now);
       else this.vehicles.buyJerryCan(player, request.tier ?? 0);
+    } else if (request.item === 'robot' || request.item === 'robotUpg') {
+      if (!atWorkbench(layout, player.pose.x, player.pose.z)) throw refuse('notAtWorkbench');
+      if (request.item === 'robot') this.robots.buy(request.tier ?? 0, now);
+      else this.robots.buyUpgrade(request.tier ?? 0);
     } else if (isTeamItem(request.item)) {
       const grid = this.economy.grid;
       const purchase = teamPurchase(request, layout, player.pose.x, player.pose.z, {
@@ -570,10 +599,12 @@ export class SweepersRoom {
   tickDebris(now: number): PlayerTickOutput[] {
     const dt = Math.min(MAX_TICK_STEP_MS, Math.max(0, now - this.#lastDebrisTickAt));
     this.#lastDebrisTickAt = now;
+    this.economy.day = this.#clock.read(now).day;
     this.logistics.rebuildColliders();
     this.economy.grid.tick(dt, this.#clock.read(now).timeMs, () => this.#demandW());
     this.logistics.tick(dt, now, this.economy.grid.pf);
     this.vehicles.tick(dt, now);
+    this.robots.tick(dt, now);
     const coins = this.logistics.takeCoins();
     for (const [, ft] of coins) {
       this.teamFunds += ft;
@@ -666,6 +697,7 @@ export class SweepersRoom {
     if (!st) throw refuse('unknownStructure');
     if (centreDistance(st, player.pose.x, player.pose.z) > PLACE_REACH_M) throw refuse('tooFar');
     if (this.logistics.supportsStructures(st)) throw refuse('supportsStructures');
+    if (this.robots.dockInUse(id)) throw refuse('dockInUse');
     this.logistics.remove(id);
   }
 
@@ -768,6 +800,23 @@ export class SweepersRoom {
     return this.vehicles.takeUpdate(now);
   }
 
+  // ---- Phase G: robots ----
+
+  /** `miskolc:robot_command` (G.4 checks after the guard); returns the ack. */
+  robotCommand(player: SweepersPlayer, command: RobotCommand, now: number): RobotAck {
+    return { ok: true, state: this.robots.command(player, command.id, command.cmd, command.zone, now) };
+  }
+
+  /** `miskolc:robot_action free`; returns the ack. */
+  robotFree(player: SweepersPlayer, id: number, now: number): RobotAck {
+    return { ok: true, state: this.robots.free(player, id, now) };
+  }
+
+  /** The coalesced `robot_update` of this tick, or null. */
+  takeRobotUpdate(now: number): RobotUpdate | null {
+    return this.robots.takeUpdate(now);
+  }
+
   // ---- Phase E: scales, payout, power, inspector ----
 
   /** Districts opened inside the room since the last call (the service announces and saves them). */
@@ -801,9 +850,9 @@ export class SweepersRoom {
     this.#opened.push(...this.addRevenue(amount));
   }
 
-  /** Belt (12 W/m) plus active machine demand, W. */
+  /** Belt (12 W/m) plus active machine demand plus charging robots, W. */
   #demandW(): number {
-    return WATTS_PER_M * this.logistics.beltM() + this.logistics.machineDemandW();
+    return WATTS_PER_M * this.logistics.beltM() + this.logistics.machineDemandW() + this.robots.demandW();
   }
 
   /** E.2: off both scales, or more than 0.15 m from the anchor, re-anchors and re-arms the weighing. */

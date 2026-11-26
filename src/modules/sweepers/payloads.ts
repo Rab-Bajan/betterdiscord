@@ -1,4 +1,4 @@
-// Parsers for the untrusted client payloads of the sweepers events (Phases A–F).
+// Parsers for the untrusted client payloads of the sweepers events (Phases A–G).
 import { ValidationError } from '../../core/errors/ValidationError.ts';
 import { INVALID_PAYLOAD_MESSAGE, PayloadReader } from '../../core/validation/PayloadReader.ts';
 import { isPlainObject } from '../../core/validation/isPlainObject.ts';
@@ -8,6 +8,7 @@ import { TOOL_COUNT } from './debris/tables.ts';
 import { onLattice } from './logistics/placement.ts';
 import { CRANE, MACHINES, STOCK_TIERS, STRUCT_TYPE_COUNT, structSpec, THROW_MAX_POWER } from './logistics/tables.ts';
 import { PLAYER_ANIM_STATES } from './types.ts';
+import { ROBOT, ROBOT_TYPE_COUNT, ROBOT_UPGRADES } from './robots/tables.ts';
 import { MAX_SEATS, VEHICLE_TYPE_COUNT } from './vehicles/tables.ts';
 import type { PlayerAnimState } from './types.ts';
 
@@ -125,7 +126,7 @@ export function parsePlayerAction(payload: unknown): PlayerAction {
 
 /**
  * Parses `{ channelId, item, tier?, level?, qty? }`: `tier` is required for tool (1..6), repair (1..3), bag (0..2),
- * blueprint (0..3), license (1..5), vehicle (0..5) and jerrycan (0..1), `level` for width, pack and hard; bag `qty` is 1, 5 or 10 (default 1).
+ * blueprint (0..3), license (1..5), vehicle (0..5), jerrycan (0..1), robot (0..2) and robotUpg (0..2), `level` for width, pack and hard; bag `qty` is 1, 5 or 10 (default 1).
  */
 export function parseBuyUpgrade(payload: unknown): BuyRequest {
   const reader = PayloadReader.strict(payload);
@@ -142,6 +143,8 @@ export function parseBuyUpgrade(payload: unknown): BuyRequest {
   if (item === 'license') return { channelId, item, tier: reader.requireInt('tier', { min: 1, max: 5 }) };
   if (item === 'vehicle') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: VEHICLE_TYPE_COUNT - 1 }) };
   if (item === 'jerrycan') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: 1 }) };
+  if (item === 'robot') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: ROBOT_TYPE_COUNT - 1 }) };
+  if (item === 'robotUpg') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: ROBOT_UPGRADES.length - 1 }) };
   return { channelId, item };
 }
 
@@ -330,4 +333,41 @@ export function parseVehicleAction(payload: unknown): VehicleAction {
     case 'repair':
       return { channelId, kind, id: reader.requireInt('id', { min: 1, max: MAX_VEHICLE_ID }) };
   }
+}
+
+// ---- Phase G ----
+
+/** `miskolc:robot_command` (zone only for a dispatch; its range is checked by the rules, G.4). */
+export interface RobotCommand {
+  channelId: string;
+  id: number;
+  cmd: 'dispatch' | 'follow' | 'recall';
+  zone?: { x: number; z: number; r: number };
+}
+
+export const ROBOT_COMMANDS = Object.freeze(['dispatch', 'follow', 'recall'] as const);
+
+/** Parses `{ channelId, id: 1..15, cmd, zone?: { x, z, r } }` (finite numbers). */
+export function parseRobotCommand(payload: unknown): RobotCommand {
+  const reader = PayloadReader.strict(payload);
+  const channelId = reader.requireString('channelId', CHANNEL_ID);
+  const id = reader.requireInt('id', { min: 1, max: ROBOT.maxId });
+  const cmd = reader.requireEnum('cmd', ROBOT_COMMANDS);
+  const zoneRaw = isPlainObject(payload) && Object.hasOwn(payload, 'zone') ? payload['zone'] : undefined;
+  if (zoneRaw === undefined || zoneRaw === null) return { channelId, id, cmd };
+  if (!isPlainObject(zoneRaw)) throw new ValidationError(INVALID_PAYLOAD_MESSAGE, { field: 'zone', reason: 'type', message: '"zone" must be an object.' });
+  return { channelId, id, cmd, zone: { x: finite(zoneRaw, 'x'), z: finite(zoneRaw, 'z'), r: finite(zoneRaw, 'r') } };
+}
+
+/** `miskolc:robot_action`. */
+export interface RobotAction {
+  channelId: string;
+  id: number;
+  kind: 'free';
+}
+
+/** Parses `{ channelId, id: 1..15, kind: 'free' }`. */
+export function parseRobotAction(payload: unknown): RobotAction {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), id: reader.requireInt('id', { min: 1, max: ROBOT.maxId }), kind: reader.requireEnum('kind', ['free'] as const) };
 }

@@ -10,7 +10,7 @@ import type { PlayerIdentity } from './SweepersPlayer.ts';
 import type { SweepersService } from './SweepersService.ts';
 import {
   parseBuyUpgrade, parseChannel, parseDeleteStructure, parseLogisticsAction, parsePlaceStructure, parsePlayerAction, parsePlayerInput,
-  parseRoomRequest, parseSweepHit, parseTieBag, parseVehicleAction, parseVehicleDrive, parseVehicleEnter
+  parseRobotAction, parseRobotCommand, parseRoomRequest, parseSweepHit, parseTieBag, parseVehicleAction, parseVehicleDrive, parseVehicleEnter
 } from './payloads.ts';
 import { SWEEPERS_EVENTS } from './types.ts';
 
@@ -30,6 +30,8 @@ const BUILD_BURST = 6;
 const LOGISTICS_RATE = 4;
 /** Phase F: `vehicle_enter` + `vehicle_action` share 6/s burst 6 (`vehicle_drive` shares `player_input`'s limiter). */
 const VEHICLE_RATE = 6;
+/** Phase G: `robot_command` + `robot_action` + `fleet_stats` share 6/s burst 6. */
+const ROBOT_RATE = 6;
 
 const rateLimited = (): SweepersError => new SweepersError(SWEEPERS_ERRORS.tooManyRequests, undefined, SweepersError.RATE_LIMITED_CODE);
 
@@ -42,6 +44,7 @@ export interface SweepersLimits {
   build: InputRateLimiter;
   logistics: InputRateLimiter;
   vehicle: InputRateLimiter;
+  robot: InputRateLimiter;
 }
 
 /** `miskolc:join_room`, `leave_room`, `player_input`, `sweep_hit`, `player_action`, `buy_upgrade`, the Phase D events and the disconnect. */
@@ -62,6 +65,7 @@ export class SweepersController extends SocketController {
   readonly #buildLimit: InputRateLimiter;
   readonly #logisticsLimit: InputRateLimiter;
   readonly #vehicleLimit: InputRateLimiter;
+  readonly #robotLimit: InputRateLimiter;
 
   constructor(
     service: SweepersService, users: UserRegistry, voiceChannels: readonly VoiceChannel[], logger: Logger,
@@ -81,6 +85,7 @@ export class SweepersController extends SocketController {
     this.#buildLimit = limits.build ?? new InputRateLimiter(BUILD_RATE, BUILD_BURST);
     this.#logisticsLimit = limits.logistics ?? new InputRateLimiter(LOGISTICS_RATE, LOGISTICS_RATE);
     this.#vehicleLimit = limits.vehicle ?? new InputRateLimiter(VEHICLE_RATE, VEHICLE_RATE);
+    this.#robotLimit = limits.robot ?? new InputRateLimiter(ROBOT_RATE, ROBOT_RATE);
     this.#channels = new Set(voiceChannels.map((c) => c.id));
   }
 
@@ -172,6 +177,22 @@ export class SweepersController extends SocketController {
       return this.#service.vehicleAction(socket.id, parseVehicleAction(payload));
     });
 
+    // Phase G (G.4): room → bucket → guard → rules.
+    this.listen(socket, SWEEPERS_EVENTS.robotCommand, (payload) => {
+      limited(this.#robotLimit, payload);
+      return this.#service.robotCommand(socket.id, parseRobotCommand(payload));
+    });
+
+    this.listen(socket, SWEEPERS_EVENTS.robotAction, (payload) => {
+      limited(this.#robotLimit, payload);
+      return this.#service.robotAction(socket.id, parseRobotAction(payload));
+    });
+
+    this.listen(socket, SWEEPERS_EVENTS.fleetStats, (payload) => {
+      limited(this.#robotLimit, payload);
+      return this.#service.fleetStats(socket.id, parseChannel(payload));
+    });
+
     this.listen(socket, SWEEPERS_EVENTS.buyUpgrade, (payload) => {
       if (!this.#buyLimit.take(socket.id)) throw rateLimited();
       return { ok: true, ...this.#service.buyUpgrade(socket.id, parseBuyUpgrade(payload)) };
@@ -187,6 +208,7 @@ export class SweepersController extends SocketController {
       this.#buildLimit.forget(socket.id);
       this.#logisticsLimit.forget(socket.id);
       this.#vehicleLimit.forget(socket.id);
+      this.#robotLimit.forget(socket.id);
       this.#service.disconnect(socket.id);
     });
   }

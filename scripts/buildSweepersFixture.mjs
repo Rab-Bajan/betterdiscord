@@ -43,7 +43,7 @@ const events = {
   scaleWeighed: () => undefined,
   inspection: () => undefined,
   economy: () => undefined,
-  vehicleUpdate: () => undefined
+  vehicleUpdate: () => undefined, robotUpdate: () => undefined
 };
 const service = new SweepersService({
   store, events, clock, scheduler: () => () => undefined, logger: new Logger({ minLevel: 'error', sink: () => undefined })

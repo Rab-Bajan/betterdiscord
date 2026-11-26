@@ -8,6 +8,7 @@ import type {
   DebrisChunkUpdate, DistrictUnlockedPayload, InitStatePayload, PlayerSnapshot, ScaleWeighedPayload, StructureSpawnedPayload,
   SweepersKickedPayload, SweepersSessionSummary, SweepersSessionUpdate, TickSyncPayload
 } from './types.ts';
+import type { RobotUpdate } from './robots/RobotWorld.ts';
 import type { VehicleUpdate } from './vehicles/VehicleWorld.ts';
 import type { WeatherPayload } from './weather.ts';
 
@@ -48,6 +49,8 @@ export interface SweepersEvents {
   economy(channelId: string, payload: EconomyUpdate): void;
   /** `miskolc:vehicle_update` to the world, at most once per tick (Phase F). */
   vehicleUpdate(channelId: string, payload: VehicleUpdate): void;
+  /** `miskolc:robot_update` to the world, at most once per tick (Phase G). */
+  robotUpdate(channelId: string, payload: RobotUpdate): void;
 }
 
 /** {@link SweepersEvents} over socket.io. */
@@ -129,6 +132,10 @@ export class SweepersBroadcaster implements SweepersEvents {
 
   vehicleUpdate(channelId: string, payload: VehicleUpdate): void {
     this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.vehicleUpdate, payload);
+  }
+
+  robotUpdate(channelId: string, payload: RobotUpdate): void {
+    this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.robotUpdate, payload);
   }
 
   /** To the voice channel and the world's players (as phobia does), not the whole server. */
