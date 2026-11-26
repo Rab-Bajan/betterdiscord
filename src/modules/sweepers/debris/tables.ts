@@ -158,15 +158,23 @@ export interface Refreshment {
   stamina: number | null;
   fx: 'beer' | 'kofola' | null;
   fxMs: number;
+  /** Hunger / thirst refill, permille (Phase I, 142). */
+  food: number;
+  drink: number;
 }
 
 export const REFRESHMENTS = Object.freeze({
-  beer: { name: 'Sör', cost: 450, stamina: 500, fx: 'beer', fxMs: 15_000 },
-  kofola: { name: 'Kofola', cost: 350, stamina: 350, fx: 'kofola', fxMs: 45_000 },
-  zsiros: { name: 'Zsíros kenyér', cost: 900, stamina: null, fx: null, fxMs: 0 }
+  beer: { name: 'Sör', cost: 450, stamina: 500, fx: 'beer', fxMs: 15_000, food: 0, drink: 300 },
+  kofola: { name: 'Kofola', cost: 350, stamina: 350, fx: 'kofola', fxMs: 45_000, food: 0, drink: 500 },
+  zsiros: { name: 'Zsíros kenyér', cost: 900, stamina: null, fx: null, fxMs: 0, food: 600, drink: 0 }
 } satisfies Record<string, Refreshment>);
 
 export const STAMINA_MAX = 1_000;
+/** Hunger / thirst (Phase I, 142, DEFAULT): permille, full at start; drain only while connected; either at 0 halves stamina regeneration. */
+export const NEEDS_MAX = 1_000;
+export const FOOD_EMPTY_MS = 3_600_000;
+export const DRINK_EMPTY_MS = 2_400_000;
+export const NEEDS_EMPTY_REGEN = 0.5;
 export const KOFOLA_SPEED = 1.15;
 export const STENCH_MS = 10_000;
 /** Starter grant (user decision 2026-11-13). */

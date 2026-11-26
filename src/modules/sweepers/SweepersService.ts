@@ -12,8 +12,10 @@ import { parsePersonal } from './debris/personal.ts';
 import type { PersonalData } from './debris/personal.ts';
 import type { BuyRequest } from './debris/shop.ts';
 import type {
-  LogisticsAction, PlaceStructure, PlayerAction, PlayerInput, RobotAction, RobotCommand, SweepHit, VehicleAction, VehicleDrive, VehicleEnter, VoiceShout
+  LogisticsAction, PlaceStructure, PlayerAction, PlayerInput, RobotAction, RobotCommand, RoomSecurityRequest, SweepHit, VehicleAction, VehicleDrive, VehicleEnter,
+  VoiceShout
 } from './payloads.ts';
+import type { SecurityPayload } from './security.ts';
 import type { SweepersSessionSummary } from './types.ts';
 
 /** Server time source (ms). */
@@ -115,8 +117,10 @@ export class SweepersService {
     if (this.#disposed) throw new SweepersError(SWEEPERS_ERRORS.shuttingDown);
     const now = this.#clock.now();
     const previous = this.#socketRooms.get(socketId);
-    const leftChannelId = previous !== undefined && previous !== channelId && this.leave(socketId) ? previous : null;
     const room = this.#room(channelId, identity.username, now);
+    // Checked before leaving the current world: a refused join must leave the player where it was.
+    if (!room.admits(identity, socketId)) throw new SweepersError(SWEEPERS_ERRORS.roomFull, { reason: 'roomFull' });
+    const leftChannelId = previous !== undefined && previous !== channelId && this.leave(socketId) ? previous : null;
     const wasConnected = room.connectedCount;
     let granted = false;
     const { player, restored, displacedSocketId, replaced } = room.attach(identity, socketId, now, (key) => {
@@ -144,6 +148,7 @@ export class SweepersService {
     this.#events.debrisUpdate(socketId, room.joinBurst(player, now));
     if (!restored) this.#events.playerJoined(channelId, player.snapshot(), socketId);
     if (room.connectedCount !== wasConnected) this.#sessionChanged(room);
+    this.#securityChanged(room);
     return { leftChannelId, displacedSocketId };
   }
 
@@ -159,6 +164,8 @@ export class SweepersService {
     this.#saveStats(room, player);
     this.#events.playerLeft(room.channelId, player.id);
     this.#sessionChanged(room);
+    this.#securityChanged(room);
+    this.#saveIfEmpty(room);
     return current;
   }
 
@@ -168,7 +175,30 @@ export class SweepersService {
     if (channelId === undefined) return;
     this.#socketRooms.delete(socketId);
     const room = this.#rooms.get(channelId);
-    if (room?.detach(socketId, this.#clock.now())) this.#sessionChanged(room);
+    if (!room?.detach(socketId, this.#clock.now())) return;
+    this.#sessionChanged(room);
+    this.#securityChanged(room);
+    this.#saveIfEmpty(room);
+  }
+
+  /** I.2: the last connected player leaving saves at once (no 120 s loss window). */
+  #saveIfEmpty(room: SweepersRoom): void {
+    if (room.connectedCount === 0) this.#save(room, this.#clock.now());
+  }
+
+  /** Announces a changed `security_update`; a change of the persisted part saves at once. */
+  #securityChanged(room: SweepersRoom): void {
+    const { payload, persist } = room.takeSecurity();
+    if (payload) this.#events.securityUpdate(room.channelId, payload);
+    if (persist) this.#save(room, this.#clock.now());
+  }
+
+  /** `miskolc:room_security` (host only): toggles and / or a host transfer; ack, `security_update`, save. */
+  roomSecurity(socketId: string, request: RoomSecurityRequest): { ok: true; security: SecurityPayload } {
+    const { room, player } = this.#playerOf(socketId, request.channelId);
+    const security = room.setSecurity(player, request);
+    this.#securityChanged(room);
+    return { ok: true, security };
   }
 
   /** Applies a client-predicted pose; the result goes out with the next tick. */
@@ -227,6 +257,7 @@ export class SweepersService {
     const { room, player } = this.#playerOf(socketId, request.channelId);
     const balances = room.buyUpgrade(player, request, this.#clock.now());
     this.#announceUnlocks(room);
+    this.#securityChanged(room);
     return balances;
   }
 
@@ -261,9 +292,9 @@ export class SweepersService {
   }
 
   /** `miskolc:fleet_stats`: the last 10 game days, manual vs robot kg. */
-  fleetStats(socketId: string, channelId: string): { ok: true; days: DayRow[] } {
+  fleetStats(socketId: string, channelId: string): { ok: true; days: DayRow[]; sold: number[] } {
     const { room } = this.#playerOf(socketId, channelId);
-    return { ok: true, days: room.economy.fleetDays() };
+    return { ok: true, days: room.economy.fleetDays(), sold: room.economy.soldRow() };
   }
 
   /** `miskolc:voice_shout`: broadcast to the world with the server's pose of the shouter (not persisted). */
@@ -277,6 +308,11 @@ export class SweepersService {
   /** Throws `notInRoom` unless the socket plays in the channel's world. */
   assertInRoom(socketId: string, channelId: string): void {
     this.#playerOf(socketId, channelId);
+  }
+
+  /** True when the socket plays in the channel's world. */
+  inRoom(socketId: string, channelId: string): boolean {
+    return this.#socketRooms.get(socketId) === channelId && this.#rooms.get(channelId)?.bySocket(socketId) !== undefined;
   }
 
   #playerOf(socketId: string, channelId: string): { room: SweepersRoom; player: SweepersPlayer } {
@@ -301,6 +337,12 @@ export class SweepersService {
         if (out.personal) this.#events.personalUpdate(out.socketId, out.personal);
         if (out.telemetry) this.#events.logisticsTelemetry(out.socketId, out.telemetry);
       }
+      const cleared = room.takeCleared();
+      for (const payload of cleared) {
+        this.#log.info(`MiskolcSweepers kerület megtisztítva: ${room.channelId} / ${payload.district}`);
+        this.#events.districtCleared(room.channelId, payload);
+      }
+      if (cleared.length > 0) this.#save(room, now);
       const logistics = room.takeLogisticsUpdate(now);
       if (logistics) this.#events.logisticsUpdate(room.channelId, logistics);
       const vehicles = room.takeVehicleUpdate(now);

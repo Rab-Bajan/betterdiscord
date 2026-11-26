@@ -2,6 +2,7 @@
 // district kg, the coalesced `miskolc:economy` update and the persisted `state_json.economy` key.
 // Money itself stays on the room (`teamFunds`, `lifetimeEarned`) and the players (`cash`).
 import { isPlainObject } from '../../../core/validation/isPlainObject.ts';
+import type { Load } from '../debris/personal.ts';
 import type { CoinRow } from '../logistics/LogisticsWorld.ts';
 import { lmeEpoch, lmeRow } from './lme.ts';
 import type { LmeRow } from './lme.ts';
@@ -64,6 +65,7 @@ export const ECONOMY_VERSION = 1;
 const DISTRICTS = 6;
 const MAX_BP = 0b1111;
 const MAX_KG = 1e9;
+const MAX_SOLD = 1e15;
 /** Analytics days kept (120). */
 export const FLEET_DAYS = 10;
 /** `[day, manualKg, robotKg]` of one game day (120). */
@@ -84,6 +86,10 @@ export class Economy {
   readonly days: DayRow[];
   /** Today's game day (the room sets it every tick). */
   day = 1;
+  /** Bit d = district d celebrated (141, Phase I; never re-armed). */
+  cleared = 0;
+  /** Sold at the scale, team-wide (145): [dustG, seedG, cans incl. crushed, ironG, copperG]; only grows. */
+  readonly sold: [number, number, number, number, number] = [0, 0, 0, 0, 0];
   #coins: CoinRow[] = [];
   #sentFunds: number | null = null;
   #sentLife: number | null = null;
@@ -107,7 +113,7 @@ export class Economy {
     const v = isPlainObject(value) ? value : {};
     const kgRaw = Array.isArray(v['kg']) ? v['kg'] : [];
     const bp = v['bp'];
-    return new Economy(
+    const economy = new Economy(
       clampOr(v['battWh'], 0, POWER.batteryWh, POWER.batteryWh),
       clampOr(v['dieselL'], 0, POWER.tankL, POWER.startDieselL),
       v['genOn'] === true,
@@ -116,11 +122,18 @@ export class Economy {
       Array.from({ length: DISTRICTS }, (_, d) => clampOr(kgRaw[d], 0, MAX_KG, 0)),
       parseDays(v['days'])
     );
+    const cleared = v['cleared'];
+    economy.cleared = typeof cleared === 'number' && Number.isInteger(cleared) && cleared >= 0 && cleared < 1 << DISTRICTS ? cleared : 0;
+    const sold = v['sold'];
+    if (Array.isArray(sold) && sold.length === economy.sold.length && sold.every((n) => isNum(n) && n >= 0 && n <= MAX_SOLD)) {
+      sold.forEach((n: number, i) => { economy.sold[i] = n; });
+    }
+    return economy;
   }
 
   record(): Record<string, unknown> {
     const g = this.grid;
-    return { v: ECONOMY_VERSION, battWh: g.battWh, dieselL: g.dieselL, genOn: g.genOn, bp: this.bp, inspInMs: this.inspInMs, kg: [...this.kg], days: this.days.map((d): DayRow => [...d]) };
+    return { v: ECONOMY_VERSION, battWh: g.battWh, dieselL: g.dieselL, genOn: g.genOn, bp: this.bp, inspInMs: this.inspInMs, kg: [...this.kg], days: this.days.map((d): DayRow => [...d]), cleared: this.cleared, sold: [...this.sold] };
   }
 
   /** Credits kg collected in `district` towards its quota (86) and today's manual / robot analytics (120). */
@@ -142,6 +155,19 @@ export class Economy {
   /** `fleet_stats` rows, kg to 0.01. */
   fleetDays(): DayRow[] {
     return this.days.map(([day, manual, robot]): DayRow => [day, Math.round(manual * 100) / 100, Math.round(robot * 100) / 100]);
+  }
+
+  /** Counts a weighed load into `sold` (jackpots are not a class). */
+  addSold(load: Load): void {
+    const add = [load.dustG, load.seedG, load.cans + load.crushed, load.ironG, load.copperG];
+    add.forEach((n, i) => { this.sold[i] = (this.sold[i] ?? 0) + n; });
+  }
+
+  /** `fleet_stats.sold`: [dustKg, seedKg, cans, ironKg, copperKg], kg to 0.01. */
+  soldRow(): [number, number, number, number, number] {
+    const kg = (g: number): number => Math.round(g / 10) / 100;
+    const [dust, seed, cans, iron, copper] = this.sold;
+    return [kg(dust), kg(seed), cans, kg(iron), kg(copper)];
   }
 
   addCoins(coins: readonly CoinRow[]): void {

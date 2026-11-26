@@ -14,8 +14,8 @@ import type { InspectionPayload } from './economy/Economy.ts';
 import { lmeEpoch, lmeRow } from './economy/lme.ts';
 import { receipt, split } from './economy/payout.ts';
 import type { Container } from './economy/payout.ts';
-import { DIESEL_CAN_L, GENERATOR_REACH_M, POWER, SCALE_ANCHOR_M, SCALE_STILL_MS } from './economy/tables.ts';
-import { DEBRIS_GEN, KIND, KOFOLA_SPEED, FLAG_STUCK, STAMINA_MAX } from './debris/tables.ts';
+import { CLEARED_C10, DIESEL_CAN_L, DISTRICT_BONUS_FT, GENERATOR_REACH_M, POWER, SCALE_ANCHOR_M, SCALE_STILL_MS } from './economy/tables.ts';
+import { DEBRIS_GEN, DRINK_EMPTY_MS, FOOD_EMPTY_MS, KIND, KOFOLA_SPEED, FLAG_STUCK, NEEDS_EMPTY_REGEN, NEEDS_MAX, STAMINA_MAX } from './debris/tables.ts';
 import { cadenceOf, drainBuffer, kickCan, moveLoad, spill, tipBuffer, useTool } from './debris/tools.ts';
 import type { UseResult } from './debris/tools.ts';
 import { groundHeight, surfaceAt, sweepCircle } from './geometry.ts';
@@ -33,7 +33,10 @@ import {
 import { districtAt, HEX_CELLS, initialCleanliness } from './hexGrid.ts';
 import { MAX_SPEED, SPEED_TOLERANCE } from './motion.ts';
 import type { MoveWorld } from './motion.ts';
-import type { LogisticsAction, PlayerAction, RobotCommand, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
+import type { LogisticsAction, PlayerAction, RobotCommand, RoomSecurityRequest, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
+import { canBuild, canCommand, canDelete, canDrive, encodeSecurity, isHost, parseSecurity, SECURITY_MAX_CHARS, SECURITY_TOGGLES, securityPayload, storableKey
+} from './security.ts';
+import type { RoomSecurity, SecurityPayload } from './security.ts';
 import { hashString, Rng } from './random.ts';
 import { refusal, SWEEPERS_ERRORS, SweepersError } from './SweepersError.ts';
 import { DISTRICT_IDS, unlockedFor } from './progression.ts';
@@ -52,9 +55,12 @@ import { SweepersPlayer } from './SweepersPlayer.ts';
 import type { PlayerIdentity } from './SweepersPlayer.ts';
 import type { PlayerStatsRecord, RoomRecord, WorldStructureRecord } from './SweepersRepository.ts';
 import type {
-  ChunkLoad, DebrisChunkUpdate, HexSnapshot, InitStatePayload, PersonalStats, PlayerSnapshot, PlayerTickRow, Pose, ScaleWeighedPayload,
+  ChunkLoad, DebrisChunkUpdate, DistrictClearedPayload, HexSnapshot, InitStatePayload, PersonalStats, PlayerSnapshot, PlayerTickRow, Pose, ScaleWeighedPayload,
   SweepersSessionSummary, TickSyncPayload
 } from './types.ts';
+
+/** Room cap (136, Phase I): connected plus grace-window records. */
+export const MAX_PLAYERS = 8;
 
 /** Golden angle: spreads consecutive spawn points around the centre hex. */
 const SPAWN_ANGLE_STEP = Math.PI * (3 - Math.sqrt(5));
@@ -213,6 +219,12 @@ export class SweepersRoom {
   #opened: number[] = [];
   #weighings: ScaleWeighedPayload[] = [];
   #inspection: InspectionPayload | null = null;
+  /** Host and guest permissions (Phase I). */
+  readonly security: RoomSecurity;
+  /** JSON of the last announced payload / the last persisted encoding (change detection). */
+  #securitySent: string;
+  #securitySaved: string;
+  #cleared: DistrictClearedPayload[] = [];
 
   constructor(channelId: string, startedBy: string | null, saved: RoomRecord | null, now: number, structures: readonly WorldStructureRecord[] = []) {
     this.channelId = channelId;
@@ -270,6 +282,11 @@ export class SweepersRoom {
       ...restoreRobots(this.robots, world.robots, this.logistics.structures, now)
     ];
     this.debris.respawnFactor = (hex) => this.logistics.fenceFactor(hex);
+    const parsed = parseSecurity(world.security, new Set(this.vehicles.vehicles.keys()));
+    this.security = parsed.security;
+    this.loadWarnings.push(...parsed.warnings);
+    this.#securitySent = JSON.stringify(securityPayload(this.security, 0));
+    this.#securitySaved = JSON.stringify(encodeSecurity(this.security));
   }
 
   get connectedCount(): number {
@@ -295,17 +312,13 @@ export class SweepersRoom {
    * gets a separate record (two guests may share a name; both keep the name's stored stats).
    */
   attach(identity: PlayerIdentity, socketId: string, now: number, loadStats: (key: string) => PersonalData): AttachResult {
-    let key = identity.key;
-    let existing = this.#byKey.get(key);
-    if (existing?.connected && existing.socketId !== socketId && identity.accountId === null) {
-      key = `${identity.key}#${socketId}`;
-      existing = this.#byKey.get(key);
-    }
+    const { key, existing } = this.#recordFor(identity, socketId);
     // The socket can play only one player: a different previous one (identity change, or a guest
     // name taking over a disconnected record) is removed, never left behind as a ghost.
     // Loaded before any mutation: a throwing load (failed DB read) must leave the room unchanged.
-    const stats = existing ? null : loadStats(identity.key);
     const own = this.#bySocket.get(socketId);
+    if (!this.admits(identity, socketId)) throw refuse('roomFull');
+    const stats = existing ? null : loadStats(identity.key);
     const replaced = own !== undefined && own !== existing ? own : null;
     if (replaced) this.remove(replaced, now);
     this.emptySince = null;
@@ -315,6 +328,7 @@ export class SweepersRoom {
       existing.reattach(identity, socketId, now);
       this.vehicles.reattached(existing);
       this.#bySocket.set(socketId, existing);
+      this.#claimHost(existing);
       return { player: existing, restored: true, displacedSocketId: displaced, replaced };
     }
     if (stats === null) throw new Error('unreachable: stats are loaded for every new player');
@@ -323,7 +337,84 @@ export class SweepersRoom {
     this.#players.set(id, player);
     this.#byKey.set(player.key, player);
     this.#bySocket.set(socketId, player);
+    this.#claimHost(player);
     return { player, restored: false, displacedSocketId: null, replaced };
+  }
+
+  /** The record key of `identity` on `socketId` and its existing record (a guest name held by another live socket gets its own key). */
+  #recordFor(identity: PlayerIdentity, socketId: string): { key: string; existing: SweepersPlayer | undefined } {
+    const existing = this.#byKey.get(identity.key);
+    if (existing?.connected && existing.socketId !== socketId && identity.accountId === null) {
+      const key = `${identity.key}#${socketId}`;
+      return { key, existing: this.#byKey.get(key) };
+    }
+    return { key: identity.key, existing };
+  }
+
+  /**
+   * Cap (136): a graced or same-account record always gets its slot back; the socket's own previous player frees one;
+   * the host is always admitted (graced records must never lock the host out). Pure.
+   */
+  admits(identity: PlayerIdentity, socketId: string): boolean {
+    if (this.#recordFor(identity, socketId).existing) return true;
+    if (identity.accountId !== null && identity.key === this.security.hostKey) return true;
+    return this.#players.size - (this.#bySocket.has(socketId) ? 1 : 0) < MAX_PLAYERS;
+  }
+
+  /**
+   * The first authenticated player of a host-less room becomes its host (148); the host's and the vehicle owners'
+   * names follow their account (a rename shows on the next join; the change goes out in `security_update`).
+   */
+  #claimHost(player: SweepersPlayer): void {
+    const key = storableKey(player);
+    if (key === null) return;
+    const name = player.username.slice(0, SECURITY_MAX_CHARS);
+    if (this.security.hostKey === null) this.security.hostKey = key;
+    if (isHost(this.security, player)) this.security.hostName = name;
+    for (const owner of this.security.owners.values()) if (owner.key === key) owner.name = name;
+  }
+
+  /** Short id of the connected host, 0 when offline or none. */
+  #hostId(): number {
+    const host = this.security.hostKey === null ? undefined : this.#byKey.get(this.security.hostKey);
+    return host?.connected === true ? host.id : 0;
+  }
+
+  securityPayload(): SecurityPayload {
+    return securityPayload(this.security, this.#hostId());
+  }
+
+  /** The payload when it changed since the last call (`security_update`), and whether the persisted part changed (save at once). */
+  takeSecurity(): { payload: SecurityPayload | null; persist: boolean } {
+    const payload = this.securityPayload();
+    const sent = JSON.stringify(payload);
+    const saved = JSON.stringify(encodeSecurity(this.security));
+    const changed = sent !== this.#securitySent;
+    const persist = saved !== this.#securitySaved;
+    this.#securitySent = sent;
+    this.#securitySaved = saved;
+    return { payload: changed ? payload : null, persist };
+  }
+
+  /** Applies `miskolc:room_security` (I.4 order after the guard: host, then the transfer target); returns the new payload. */
+  setSecurity(player: SweepersPlayer, request: RoomSecurityRequest): SecurityPayload {
+    const sec = this.security;
+    if (!isHost(sec, player)) throw refuse('notHost');
+    if (request.transfer !== undefined) {
+      const target = this.#players.get(request.transfer);
+      if (!target?.connected) throw refuse('unknownPlayer');
+      if (storableKey(target) === null) throw refuse('hostNeedsAccount');
+    }
+    for (const toggle of SECURITY_TOGGLES) {
+      const value = request[toggle];
+      if (value !== undefined) sec[toggle] = value;
+    }
+    const target = request.transfer === undefined ? undefined : this.#players.get(request.transfer);
+    if (target) {
+      sec.hostKey = storableKey(target);
+      sec.hostName = target.username.slice(0, SECURITY_MAX_CHARS);
+    }
+    return this.securityPayload();
   }
 
   /** Marks the socket's player disconnected (kept for the grace window). */
@@ -440,7 +531,9 @@ export class SweepersRoom {
       logistics: this.logistics.initPayload(),
       economy: this.economy.initPayload(this.teamFunds, now, this.connectedCount),
       vehicles: this.vehicles.rows(now),
-      robots: this.robots.initPayload()
+      robots: this.robots.initPayload(),
+      security: this.securityPayload(),
+      cleared: this.economy.cleared
     };
   }
 
@@ -463,7 +556,8 @@ export class SweepersRoom {
       economy: this.economy.record(),
       vehicles: encodeVehicles(this.vehicles),
       // Without the docks every robot row was dropped on load: never overwrite the stored fleet with that.
-      robots: this.structuresUnreadable ? this.#robotsBlob : encodeRobots(this.robots)
+      robots: this.structuresUnreadable ? this.#robotsBlob : encodeRobots(this.robots),
+      security: encodeSecurity(this.security)
     });
     return { roomId: this.channelId, state, cleanliness, teamFunds: this.teamFunds, lastSaved: now };
   }
@@ -543,8 +637,12 @@ export class SweepersRoom {
     const layout = cityLayout();
     if (request.item === 'vehicle' || request.item === 'jerrycan') {
       if (!atWorkbench(layout, player.pose.x, player.pose.z)) throw refuse('notAtWorkbench');
-      if (request.item === 'vehicle') this.vehicles.buy(request.tier ?? 0, now);
-      else this.vehicles.buyJerryCan(player, request.tier ?? 0);
+      if (request.item === 'vehicle') {
+        const v = this.vehicles.buy(request.tier ?? 0, now);
+        // Only an account holds an ignition key: a guest name can be claimed by anyone (bought by a guest = owner-less).
+        const key = storableKey(player);
+        if (key !== null) this.security.owners.set(v.id, { key, name: player.username.slice(0, SECURITY_MAX_CHARS) });
+      } else this.vehicles.buyJerryCan(player, request.tier ?? 0);
     } else if (request.item === 'robot' || request.item === 'robotUpg') {
       if (!atWorkbench(layout, player.pose.x, player.pose.z)) throw refuse('notAtWorkbench');
       if (request.item === 'robot') this.robots.buy(request.tier ?? 0, now);
@@ -621,6 +719,7 @@ export class SweepersRoom {
       this.#inspection = { ...visit, funds: this.teamFunds };
     }
     const deltas = this.debris.takeDeltas();
+    this.#celebrate();
     const out: PlayerTickOutput[] = [];
     for (const player of this.#players.values()) {
       if (player.socketId === null) continue;
@@ -674,6 +773,7 @@ export class SweepersRoom {
 
   /** Applies `miskolc:place_structure` (D.3 rules 2–7); returns the new row for `structure_spawned`. */
   placeStructure(player: SweepersPlayer, spec: PlaceSpec): StructRow {
+    if (!canBuild(this.security, player)) throw refuse('noBuildAccess');
     const layout = cityLayout();
     const base = checkPlacement({
       layout,
@@ -688,13 +788,16 @@ export class SweepersRoom {
     }, spec, player.pose);
     const st = this.logistics.add(spec, base);
     if (!st) throw new SweepersError(SWEEPERS_ERRORS.buildLimit.replace('{what}', CAP_NAMES.structures), { reason: 'buildLimit' });
+    st.by = storableKey(player);
     return this.logistics.structRow(st);
   }
 
   /** Applies `miskolc:delete_structure` (D.3 rule 8); the removal goes out in the next `logistics_update`. */
   deleteStructure(player: SweepersPlayer, id: number): void {
+    if (!canBuild(this.security, player)) throw refuse('noBuildAccess');
     const st = this.logistics.structures.get(id);
     if (!st) throw refuse('unknownStructure');
+    if (!canDelete(this.security, player, st)) throw refuse('beltProtected');
     if (centreDistance(st, player.pose.x, player.pose.z) > PLACE_REACH_M) throw refuse('tooFar');
     if (this.logistics.supportsStructures(st)) throw refuse('supportsStructures');
     if (this.robots.dockInUse(id)) throw refuse('dockInUse');
@@ -782,6 +885,8 @@ export class SweepersRoom {
 
   /** `miskolc:vehicle_enter` (F.4 checks after the guard); returns the seat. */
   vehicleEnter(player: SweepersPlayer, id: number, seat: number, now: number): number {
+    this.vehicles.get(id);
+    if (seat === 0 && !canDrive(this.security, player, id)) throw refuse('ignitionLocked');
     return this.vehicles.enter(player, id, seat, now);
   }
 
@@ -804,6 +909,8 @@ export class SweepersRoom {
 
   /** `miskolc:robot_command` (G.4 checks after the guard); returns the ack. */
   robotCommand(player: SweepersPlayer, command: RobotCommand, now: number): RobotAck {
+    this.robots.get(command.id);
+    if (!canCommand(this.security, player)) throw refuse('robotsLocked');
     return { ok: true, state: this.robots.command(player, command.id, command.cmd, command.zone, now) };
   }
 
@@ -824,6 +931,28 @@ export class SweepersRoom {
     const opened = this.#opened;
     this.#opened = [];
     return opened;
+  }
+
+  /** The districts celebrated since the last call (`miskolc:district_cleared`; the service saves at once). */
+  takeCleared(): DistrictClearedPayload[] {
+    const out = this.#cleared;
+    this.#cleared = [];
+    return out;
+  }
+
+  /** 141: an open district whose mean hex c10 reached 950 pays its bonus once per room (the bit is never re-armed). */
+  #celebrate(): void {
+    for (const district of this.unlockedDistricts()) {
+      if ((this.economy.cleared & (1 << district)) !== 0) continue;
+      const hexes = HEX_CELLS.filter((c) => c.district === district);
+      const mean = hexes.reduce((sum, c) => sum + this.debris.c10(c.id), 0) / hexes.length;
+      if (mean < CLEARED_C10) continue;
+      const bonus = DISTRICT_BONUS_FT[district] ?? 0;
+      this.economy.cleared |= 1 << district;
+      this.teamFunds += bonus;
+      if (bonus > 0) this.#revenue(bonus);
+      this.#cleared.push({ district, bonus, teamFunds: this.teamFunds, lifetimeEarned: this.lifetimeEarned, cleared: this.economy.cleared });
+    }
   }
 
   /** The weighings since the last call (`miskolc:scale_weighed`). */
@@ -919,6 +1048,7 @@ export class SweepersRoom {
   #payReceipt(scale: 0 | 1, by: number, containers: Container[], now: number, veh?: ScaleWeighedPayload['veh']): void {
     const epoch = lmeEpoch(now);
     const bill = receipt(containers, lmeRow(epoch).pct);
+    for (const c of containers) this.economy.addSold(c.load);
     const paid = [...this.#players.values()].filter((p) => p.socketId !== null);
     const { each, team } = split(bill.total, paid.length);
     for (const p of paid) {
@@ -973,8 +1103,16 @@ export class SweepersRoom {
   #tickPlayer(player: SweepersPlayer, now: number, dt: number): void {
     const data = player.personal;
     if (drainBuffer(data, dt)) player.personalDirty = true;
+    if (player.socketId !== null) {
+      // personal_update carries them on each 1 % step.
+      const steps = Math.floor(data.food / 10) + Math.floor(data.drink / 10) * 1000;
+      data.food = Math.max(0, data.food - (NEEDS_MAX * dt) / FOOD_EMPTY_MS);
+      data.drink = Math.max(0, data.drink - (NEEDS_MAX * dt) / DRINK_EMPTY_MS);
+      if (Math.floor(data.food / 10) + Math.floor(data.drink / 10) * 1000 !== steps) player.personalDirty = true;
+    }
     if (now - player.lastAnyUseAt < REGEN_DELAY_MS || data.stamina >= STAMINA_MAX) return;
-    const rate = player.pose.state === 'IDLE' ? REGEN_IDLE : player.pose.state === 'WALK' ? REGEN_WALK : 0;
+    const needs = data.food <= 0 || data.drink <= 0 ? NEEDS_EMPTY_REGEN : 1;
+    const rate = (player.pose.state === 'IDLE' ? REGEN_IDLE : player.pose.state === 'WALK' ? REGEN_WALK : 0) * needs;
     if (rate > 0) data.stamina = Math.min(STAMINA_MAX, data.stamina + (rate * dt) / 1000);
   }
 

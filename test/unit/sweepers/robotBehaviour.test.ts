@@ -372,10 +372,10 @@ test('analytics (120): credit splits manual / robot per game day, keeps the last
   assert.deepEqual(Economy.restore({ days: [[3, 1, 0], [2, 1, 0]] }).days, []);
   // Through the service: a manual sweep and a robot pass land in their columns.
   const w = rworld();
-  assert.deepEqual(w.service.fleetStats('s1', 'hang-chill'), { ok: true, days: [] });
+  assert.deepEqual(w.service.fleetStats('s1', 'hang-chill'), { ok: true, days: [], sold: [0, 0, 0, 0, 0] });
   w.room.economy.credit(0, 1.234);
   w.room.economy.credit(0, 2.5, true);
-  assert.deepEqual(w.service.fleetStats('s1', 'hang-chill'), { ok: true, days: [[1, 1.23, 2.5]] });
+  assert.deepEqual(w.service.fleetStats('s1', 'hang-chill'), { ok: true, days: [[1, 1.23, 2.5]], sold: [0, 0, 0, 0, 0] });
 });
 
 test('an unreachable best chunk falls back to the next one (review M2); a retarget with only unreachable chunks goes home without zoneClean', () => {

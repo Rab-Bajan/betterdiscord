@@ -4,7 +4,7 @@ import { isPlainObject } from '../../../core/validation/isPlainObject.ts';
 import type { PersonalStats } from '../types.ts';
 import {
   ALWAYS_OWNED, CAN_KG, CAN_L, COPPER_L_PER_KG, CRUSHED_L, DUST_L_PER_KG, FUEL_TANK_ML, IRON_L_PER_KG, jackpotOf, PACK_KG, PACK_L,
-  SEED_L_PER_KG, STAMINA_MAX, STARTER_GRANT_FT, TOOL_COUNT, toolOf, WIDTH_BONUS, HARD_EFF
+  NEEDS_MAX, SEED_L_PER_KG, STAMINA_MAX, STARTER_GRANT_FT, TOOL_COUNT, toolOf, WIDTH_BONUS, HARD_EFF
 } from './tables.ts';
 import { BAG_TIERS, STARTER_BAGS } from '../logistics/tables.ts';
 
@@ -56,6 +56,9 @@ export interface PersonalData extends PersonalStats {
   greaseGun: boolean;
   /** Held jerry can (Phase F): 0 none, 1 benzin, 2 dízel. Transient: kept through the grace window, never stored. */
   jerry: 0 | 1 | 2;
+  /** Hunger / thirst, permille 0..1000 (float; Phase I). */
+  food: number;
+  drink: number;
 }
 
 /** `miskolc:personal_update` and `init_state.personal`. */
@@ -78,6 +81,9 @@ export interface PersonalStatePayload extends PersonalStats {
   greaseGun: boolean;
   /** Held jerry can (Phase F): 0 none, 1 benzin, 2 dízel. */
   jerry: 0 | 1 | 2;
+  /** Hunger / thirst, permille ints 0..1000 (Phase I). */
+  food: number;
+  drink: number;
 }
 
 export const EFFECT_NAMES: readonly EffectName[] = Object.freeze(['stench', 'beer', 'kofola']);
@@ -154,7 +160,9 @@ export function personalPayload(data: PersonalData, now: number): PersonalStateP
     fx,
     bags: [...data.bags],
     greaseGun: data.greaseGun,
-    jerry: data.jerry
+    jerry: data.jerry,
+    food: Math.round(data.food),
+    drink: Math.round(data.drink)
   };
 }
 
@@ -230,7 +238,9 @@ export function parsePersonal(stats: PersonalStats, extra: Record<string, unknow
     bags: [bagStock(0), bagStock(1), bagStock(2)],
     starterBags: json['starterBags'] === true,
     greaseGun: json['greaseGun'] === true,
-    jerry: 0
+    jerry: 0,
+    food: numIn(json['food'], 0, NEEDS_MAX, NEEDS_MAX),
+    drink: numIn(json['drink'], 0, NEEDS_MAX, NEEDS_MAX)
   };
   let granted = false;
   if (!data.starter) {
@@ -270,7 +280,9 @@ export function serialisePersonal(data: PersonalData, now: number): Record<strin
     fx,
     bags: [...data.bags],
     starterBags: data.starterBags,
-    greaseGun: data.greaseGun
+    greaseGun: data.greaseGun,
+    food: data.food,
+    drink: data.drink
   };
 }
 

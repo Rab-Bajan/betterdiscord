@@ -33,7 +33,7 @@ test('tables: G.1 types, states, flags, alerts, upgrades; dock type 19 with its 
   const spec = STRUCT_TYPES[TYPE.dock];
   assert.deepEqual([TYPE.dock, spec?.key, spec?.w, spec?.d, spec?.collider.kind], [19, 'dock', 3, 3, 'none']);
   const docks = Array.from({ length: 9 }, (_, i) => ({
-    id: i + 1, type: TYPE.dock, x: 0, z: 0, rot: 0, lvl: 0, base: 0, flags: 0, wear: 0, rect: footprint(TYPE.dock, 0, 0, 0)
+    id: i + 1, type: TYPE.dock, x: 0, z: 0, rot: 0, lvl: 0, base: 0, flags: 0, wear: 0, rect: footprint(TYPE.dock, 0, 0, 0), by: null
   }));
   assert.equal(CAPS.docks, 9);
   assert.equal(exceededCap(docks, TYPE.dock), CAP_NAMES.docks);

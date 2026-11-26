@@ -267,7 +267,7 @@ test('persistence: economy round trip, defaults, corrupt economy keeps debris an
   assert.ok(saved);
   assert.equal(saved.state['v'], ROOM_STATE_VERSION);
   assert.equal(ROOM_STATE_VERSION, 4);
-  assert.deepEqual(saved.state['economy'], { v: 1, battWh: 1_234, dieselL: 7.5, genOn: true, bp: 3, inspInMs: 99_000, kg: [0, 0, 0, 42, 0, 0], days: [] });
+  assert.deepEqual(saved.state['economy'], { v: 1, battWh: 1_234, dieselL: 7.5, genOn: true, bp: 3, inspInMs: 99_000, kg: [0, 0, 0, 42, 0, 0], days: [], cleared: 0, sold: [0, 0, 0, 0, 0] });
   const config = store.structures.get(ROOM)?.find((r) => r.type === 'stripper')?.config;
   assert.deepEqual(config, { v: 1, rot: 0, lvl: 0, jam: false, wear: 1_600, grease: 5 });
 
@@ -286,7 +286,7 @@ test('persistence: economy round trip, defaults, corrupt economy keeps debris an
   assert.ok(stored);
   store.rooms.set(ROOM, { ...stored, state: { ...stored.state, economy: { v: 1, battWh: 'x', dieselL: -5, genOn: 1, bp: 99, inspInMs: null, kg: 'no' } } });
   const c = world(false, { store });
-  assert.deepEqual(c.room.economy.record(), { v: 1, battWh: POWER.batteryWh, dieselL: 0, genOn: false, bp: 0, inspInMs: INSPECT_MS, kg: [0, 0, 0, 0, 0, 0], days: [] });
+  assert.deepEqual(c.room.economy.record(), { v: 1, battWh: POWER.batteryWh, dieselL: 0, genOn: false, bp: 0, inspInMs: INSPECT_MS, kg: [0, 0, 0, 0, 0, 0], days: [], cleared: 0, sold: [0, 0, 0, 0, 0] });
   assert.ok(c.room.loadWarnings.some((m) => m.includes(`structure ${stripper} rejected`)));
   assert.ok(c.room.loadWarnings.some((m) => m.includes('buffer moved to the hopper')));
   assert.equal(c.room.debris.items.size > 0, true);
@@ -294,7 +294,7 @@ test('persistence: economy round trip, defaults, corrupt economy keeps debris an
   // No economy key (a D row) → defaults.
   store.rooms.set(ROOM, { ...stored, state: { ...stored.state, economy: undefined } });
   const d = world(false, { store });
-  assert.deepEqual(d.room.economy.record(), { v: 1, battWh: POWER.batteryWh, dieselL: POWER.startDieselL, genOn: false, bp: 0, inspInMs: INSPECT_MS, kg: [0, 0, 0, 0, 0, 0], days: [] });
+  assert.deepEqual(d.room.economy.record(), { v: 1, battWh: POWER.batteryWh, dieselL: POWER.startDieselL, genOn: false, bp: 0, inspInMs: INSPECT_MS, kg: [0, 0, 0, 0, 0, 0], days: [], cleared: 0, sold: [0, 0, 0, 0, 0] });
   d.service.dispose();
 
   // stats_json v3 → v4: greaseGun defaults to false.

@@ -6,7 +6,7 @@ import { ownsTool } from './personal.ts';
 import type { PersonalData } from './personal.ts';
 import { bagTier, FIRST_MACHINE, machineOf, structSpec } from '../logistics/tables.ts';
 import {
-  FUEL_COST, FUEL_TANK_ML, GLOVES_COST, HARD_COST, PACK_COST, REFRESHMENTS, REPAIR_SHARE, STAMINA_MAX, toolOf, WIDTH_COST
+  FUEL_COST, FUEL_TANK_ML, GLOVES_COST, HARD_COST, NEEDS_MAX, PACK_COST, REFRESHMENTS, REPAIR_SHARE, STAMINA_MAX, toolOf, WIDTH_COST
 } from './tables.ts';
 
 export const BUY_ITEMS = Object.freeze([
@@ -67,6 +67,8 @@ export function buy(data: PersonalData, request: BuyRequest, layout: CityLayout,
     pay(data, spec.cost);
     data.stamina = spec.stamina === null ? STAMINA_MAX : Math.min(STAMINA_MAX, data.stamina + spec.stamina);
     if (spec.fx !== null) data.fx[spec.fx] = Math.max(data.fx[spec.fx] ?? 0, now) + spec.fxMs;
+    data.food = Math.min(NEEDS_MAX, data.food + spec.food);
+    data.drink = Math.min(NEEDS_MAX, data.drink + spec.drink);
     return spec.name;
   }
   if (!atWorkbench(layout, x, z)) throw refuse('notAtWorkbench');

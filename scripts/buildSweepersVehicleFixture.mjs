@@ -66,7 +66,8 @@ const events = {
   initState: record('miskolc:init_state'), tickSync: record('miskolc:tick_sync'), playerJoined: noop, playerLeft: noop, sessionUpdated: noop, kicked: noop,
   districtUnlocked: noop, clock: noop, clockTo: noop, weather: noop, debrisUpdate: noop, personalUpdate: record('miskolc:personal_update'),
   structureSpawned: record('miskolc:structure_spawned'), logisticsUpdate: record('miskolc:logistics_update'), logisticsTelemetry: noop,
-  scaleWeighed: record('miskolc:scale_weighed'), inspection: noop, economy: record('miskolc:economy'), vehicleUpdate: record('miskolc:vehicle_update'), robotUpdate: noop
+  scaleWeighed: record('miskolc:scale_weighed'), inspection: noop, economy: record('miskolc:economy'), vehicleUpdate: record('miskolc:vehicle_update'), robotUpdate: noop,
+  securityUpdate: noop, districtCleared: noop
 };
 const service = new SweepersService({ store, events, clock, scheduler: () => () => undefined, logger: new Logger({ minLevel: 'error', sink: () => undefined }) });
 const since = (from, event) => emitted.slice(from).filter((e) => e.event === event).map((e) => e.payload);

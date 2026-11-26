@@ -2,7 +2,7 @@
 // `{ "v": 1 }`) or any missing / corrupt field loads as the fresh default; a v2 row has no debris, and a
 // row before v4 has no logistics network (it loads empty). Phase E adds the optional `economy` key
 // without a version bump (a v5 would make D's parser drop debris and logistics on a rollback); Phase F
-// adds `vehicles` and Phase G `robots` the same way.
+// adds `vehicles`, Phase G `robots` and Phase I `security` the same way.
 import { DAY_MS, FRESH_CLOCK } from './dayClock.ts';
 import type { ClockReading } from './dayClock.ts';
 import { isPlainObject } from '../../core/validation/isPlainObject.ts';
@@ -30,6 +30,8 @@ export interface RoomWorldRecord {
   vehicles: unknown;
   /** Phase G `robots` as stored, any version (parsed per row by `restoreRobots`); null when absent. */
   robots: unknown;
+  /** Phase I `security` as stored, any version (parsed per field by `parseSecurity`); null when absent. */
+  security: unknown;
 }
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -80,7 +82,8 @@ export function parseRoomState(state: Record<string, unknown>, roomId: string): 
     logistics,
     economy: state['economy'] ?? null,
     vehicles: state['vehicles'] ?? null,
-    robots: state['robots'] ?? null
+    robots: state['robots'] ?? null,
+    security: state['security'] ?? null
   };
 }
 

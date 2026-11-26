@@ -1,4 +1,4 @@
-// MiskolcSweepers wire protocol (Phases A–G). Units: metres, y-up, rotation in radians.
+// MiskolcSweepers wire protocol (Phases A–I). Units: metres, y-up, rotation in radians.
 // Later phases extend these shapes; they never rename a field or an event.
 
 import type { CityLayout } from './city/layoutTypes.ts';
@@ -9,6 +9,7 @@ import type { EconomyInit } from './economy/Economy.ts';
 import type { ReceiptLine } from './economy/payout.ts';
 import type { LogisticsInit, StructRow } from './logistics/LogisticsWorld.ts';
 import type { RobotsInit } from './robots/RobotWorld.ts';
+import type { SecurityPayload } from './security.ts';
 import type { VehicleRow } from './vehicles/VehicleWorld.ts';
 import type { WeatherPayload } from './weather.ts';
 
@@ -56,8 +57,22 @@ export const SWEEPERS_EVENTS = Object.freeze({
   robotAction: 'miskolc:robot_action',
   fleetStats: 'miskolc:fleet_stats',
   robotUpdate: 'miskolc:robot_update',
-  voiceShout: 'miskolc:voice_shout'
+  voiceShout: 'miskolc:voice_shout',
+  roomSecurity: 'miskolc:room_security',
+  securityUpdate: 'miskolc:security_update',
+  districtCleared: 'miskolc:district_cleared'
 } as const);
+
+/** `miskolc:district_cleared` (Phase I, 141), room-wide once per district per room. */
+export interface DistrictClearedPayload {
+  district: number;
+  /** Ft paid into the team funds. */
+  bonus: number;
+  teamFunds: number;
+  lifetimeEarned: number;
+  /** Bit d = district d celebrated, after this one. */
+  cleared: number;
+}
 
 /** `miskolc:voice_shout` to the world (Phase H): the shouter's short id, the wheel line 0..7 and the server pose (m, 0.01). */
 export interface VoiceShoutPayload {
@@ -137,6 +152,10 @@ export interface InitStatePayload {
   vehicles: VehicleRow[];
   /** Every robot of the room and the hardware upgrade bits (Phase G). */
   robots: RobotsInit;
+  /** Host and guest permissions (Phase I). */
+  security: SecurityPayload;
+  /** Bit d = district d celebrated (Phase I). */
+  cleared: number;
 }
 
 /** `miskolc:scale_weighed` (spec name), room-wide after a weighing (Phase E). */

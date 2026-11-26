@@ -83,6 +83,10 @@ export const licensePrice = (district: number): number => Math.round(LICENSE_SHA
 /** Team-paid `buy_upgrade` items. */
 export const TEAM_ITEMS = Object.freeze(['blueprint', 'diesel', 'license'] as const);
 
+/** District celebration (141, Phase I): mean hex c10 at least this once per district per room pays the bonus (Ft, team; Avas spec, rest DEFAULT). */
+export const CLEARED_C10 = 950;
+export const DISTRICT_BONUS_FT: readonly number[] = Object.freeze([60_000, 150_000, 120_000, 200_000, 120_000, 180_000]);
+
 /** Inspector (86). */
 export const INSPECT_MS = 1_800_000;
 export const QUOTA_BASE_KG: readonly number[] = Object.freeze([0, 2_000, 1_500, 2_500, 1_200, 1_000]);

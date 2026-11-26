@@ -301,7 +301,7 @@ test('garage: type 18 placed by D.3 (cap 6 garázs); a stopped motor vehicle ins
   w.at(-10, -8);
   w.place(TYPE.garage, -10, -12, 1);
   const six: Structure[] = Array.from({ length: 6 }, (_, i) => ({
-    id: i + 1, type: TYPE.garage, x: 0, z: 0, rot: 0, lvl: 0, base: 0, flags: 0, wear: 0, rect: footprint(TYPE.garage, 0, 0, 0)
+    id: i + 1, type: TYPE.garage, x: 0, z: 0, rot: 0, lvl: 0, base: 0, flags: 0, wear: 0, rect: footprint(TYPE.garage, 0, 0, 0), by: null
   }));
   assert.equal(exceededCap(six, TYPE.garage), CAP_NAMES.garages);
   assert.equal(exceededCap(six.slice(1), TYPE.garage), null);

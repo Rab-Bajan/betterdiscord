@@ -85,6 +85,8 @@ export class RecordingEvents implements SweepersEvents {
   vehicleUpdate(...args: Parameters<SweepersEvents['vehicleUpdate']>): void { this.log.push(['vehicleUpdate', ...args]); }
   robotUpdate(...args: Parameters<SweepersEvents['robotUpdate']>): void { this.log.push(['robotUpdate', ...args]); }
   voiceShout(...args: Parameters<SweepersEvents['voiceShout']>): void { this.log.push(['voiceShout', ...args]); }
+  securityUpdate(...args: Parameters<SweepersEvents['securityUpdate']>): void { this.log.push(['securityUpdate', ...args]); }
+  districtCleared(...args: Parameters<SweepersEvents['districtCleared']>): void { this.log.push(['districtCleared', ...args]); }
 
   /** Recorded calls of `name`, removing nothing. */
   of(name: string): unknown[][] {

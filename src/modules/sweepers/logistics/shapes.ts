@@ -18,6 +18,8 @@ export interface Structure {
   /** Kg processed since the last service (stripper / baler, 89). */
   wear: number;
   rect: Rect;
+  /** Builder's player key (Phase I belt protection); null for structures built before I. */
+  by: string | null;
 }
 
 /** Axis-aligned world rectangle. */

@@ -5,10 +5,11 @@ import type { PersonalStatePayload } from './debris/personal.ts';
 import type { EconomyUpdate, InspectionPayload } from './economy/Economy.ts';
 import type { LogisticsTelemetry, LogisticsUpdate } from './logistics/LogisticsWorld.ts';
 import type {
-  DebrisChunkUpdate, DistrictUnlockedPayload, InitStatePayload, PlayerSnapshot, ScaleWeighedPayload, StructureSpawnedPayload,
+  DebrisChunkUpdate, DistrictClearedPayload, DistrictUnlockedPayload, InitStatePayload, PlayerSnapshot, ScaleWeighedPayload, StructureSpawnedPayload,
   SweepersKickedPayload, SweepersSessionSummary, SweepersSessionUpdate, TickSyncPayload, VoiceShoutPayload
 } from './types.ts';
 import type { RobotUpdate } from './robots/RobotWorld.ts';
+import type { SecurityPayload } from './security.ts';
 import type { VehicleUpdate } from './vehicles/VehicleWorld.ts';
 import type { WeatherPayload } from './weather.ts';
 
@@ -53,6 +54,10 @@ export interface SweepersEvents {
   robotUpdate(channelId: string, payload: RobotUpdate): void;
   /** `miskolc:voice_shout` to the world, the shouter included (Phase H). */
   voiceShout(channelId: string, payload: VoiceShoutPayload): void;
+  /** `miskolc:security_update` to the world (Phase I). */
+  securityUpdate(channelId: string, payload: SecurityPayload): void;
+  /** `miskolc:district_cleared` to the world (Phase I). */
+  districtCleared(channelId: string, payload: DistrictClearedPayload): void;
 }
 
 /** {@link SweepersEvents} over socket.io. */
@@ -142,6 +147,14 @@ export class SweepersBroadcaster implements SweepersEvents {
 
   voiceShout(channelId: string, payload: VoiceShoutPayload): void {
     this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.voiceShout, payload);
+  }
+
+  securityUpdate(channelId: string, payload: SecurityPayload): void {
+    this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.securityUpdate, payload);
+  }
+
+  districtCleared(channelId: string, payload: DistrictClearedPayload): void {
+    this.#io.to(sweepersRoomOf(channelId)).emit(SWEEPERS_EVENTS.districtCleared, payload);
   }
 
   /** To the voice channel and the world's players (as phobia does), not the whole server. */

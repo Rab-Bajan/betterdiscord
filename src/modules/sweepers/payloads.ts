@@ -11,6 +11,8 @@ import { PLAYER_ANIM_STATES } from './types.ts';
 import { ROBOT, ROBOT_TYPE_COUNT, ROBOT_UPGRADES } from './robots/tables.ts';
 import { MAX_SEATS, VEHICLE_TYPE_COUNT } from './vehicles/tables.ts';
 import type { PlayerAnimState } from './types.ts';
+import { SECURITY_TOGGLES } from './security.ts';
+import type { SecurityToggle } from './security.ts';
 
 const CHANNEL_ID = { trim: true, maxLength: 64 } as const;
 /** Coordinates beyond this are garbage, not a position to clamp. */
@@ -370,6 +372,28 @@ export interface RobotAction {
 export function parseRobotAction(payload: unknown): RobotAction {
   const reader = PayloadReader.strict(payload);
   return { channelId: reader.requireString('channelId', CHANNEL_ID), id: reader.requireInt('id', { min: 1, max: ROBOT.maxId }), kind: reader.requireEnum('kind', ['free'] as const) };
+}
+
+/** `miskolc:room_security` (Phase I): at least one toggle or `transfer` (a short player id). */
+export interface RoomSecurityRequest extends Partial<Record<SecurityToggle, boolean>> {
+  channelId: string;
+  transfer?: number;
+}
+
+/** Parses `{ channelId, guestBuild?, ignitionLock?, protectBelts?, guestRobots?, transfer? }`; an empty change is invalid. */
+export function parseRoomSecurity(payload: unknown): RoomSecurityRequest {
+  const reader = PayloadReader.strict(payload);
+  const request: RoomSecurityRequest = { channelId: reader.requireString('channelId', CHANNEL_ID) };
+  for (const toggle of SECURITY_TOGGLES) {
+    const value = reader.optionalBoolean(toggle);
+    if (value !== undefined) request[toggle] = value;
+  }
+  const transfer = reader.optionalInt('transfer', { min: 1, max: MAX_UINT16 });
+  if (transfer !== undefined) request.transfer = transfer;
+  if (Object.keys(request).length === 1) {
+    throw new ValidationError(INVALID_PAYLOAD_MESSAGE, { field: 'guestBuild', reason: 'required', message: 'At least one setting or "transfer" is required.' });
+  }
+  return request;
 }
 
 /** The shout wheel has 8 sectors (H.8). */
