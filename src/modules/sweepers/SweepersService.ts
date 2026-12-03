@@ -15,6 +15,7 @@ import type {
   LogisticsAction, PlaceStructure, PlayerAction, PlayerInput, RobotAction, RobotCommand, RoomSecurityRequest, SweepHit, VehicleAction, VehicleDrive, VehicleEnter,
   VoiceShout
 } from './payloads.ts';
+import type { Cheat } from './payloads.ts';
 import type { SecurityPayload } from './security.ts';
 import type { SweepersSessionSummary } from './types.ts';
 
@@ -258,6 +259,14 @@ export class SweepersService {
     const balances = room.buyUpgrade(player, request, this.#clock.now());
     this.#announceUnlocks(room);
     this.#securityChanged(room);
+    return balances;
+  }
+
+  /** `miskolc:cheat` ; returns the balances like a purchase. */
+  cheat(socketId: string, channelId: string, cheat: Cheat): BuyAck {
+    const { room, player } = this.#playerOf(socketId, channelId);
+    const balances = room.cheat(player, cheat);
+    this.#announceUnlocks(room);
     return balances;
   }
 

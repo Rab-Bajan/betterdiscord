@@ -33,7 +33,7 @@ import {
 import { districtAt, HEX_CELLS, initialCleanliness } from './hexGrid.ts';
 import { MAX_SPEED, SPEED_TOLERANCE } from './motion.ts';
 import type { MoveWorld } from './motion.ts';
-import type { LogisticsAction, PlayerAction, RobotCommand, RoomSecurityRequest, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
+import type { Cheat, LogisticsAction, PlayerAction, RobotCommand, RoomSecurityRequest, SweepHit, VehicleAction, VehicleDrive } from './payloads.ts';
 import { canBuild, canCommand, canDelete, canDrive, encodeSecurity, isHost, parseSecurity, SECURITY_MAX_CHARS, SECURITY_TOGGLES, securityPayload, storableKey
 } from './security.ts';
 import type { RoomSecurity, SecurityPayload } from './security.ts';
@@ -97,6 +97,9 @@ export const REGEN_WALK = 20;
 export const STAMINA_UPDATE_MS = 500;
 /** Longest tick step credited to timers (no catch-up after a stall). */
 const MAX_TICK_STEP_MS = 1_000;
+/** F8 cheat boosts. */
+const CHEAT_CASH_FT = 100_000;
+const CHEAT_FUNDS_FT = 1_000_000;
 
 /** Sweep ack (`{ ok: true, seq, kg, items, pushed }`). */
 export interface SweepAck extends UseResult {
@@ -663,6 +666,22 @@ export class SweepersRoom {
     } else {
       buy(player.personal, request, layout, player.pose.x, player.pose.z, now);
       player.personalDirty = true;
+    }
+    return { cash: player.personal.cash, teamFunds: this.teamFunds };
+  }
+
+  /** Applies an F8 cheat; updates follow with the next tick like a purchase. */
+  cheat(player: SweepersPlayer, cheat: Cheat): BuyAck {
+    if (cheat === 'cash') {
+      player.personal.cash += CHEAT_CASH_FT;
+      player.personalDirty = true;
+    } else if (cheat === 'funds') this.teamFunds += CHEAT_FUNDS_FT;
+    else {
+      for (const d of DISTRICT_IDS) {
+        if (this.#unlocked.has(d)) continue;
+        this.#unlocked.add(d);
+        this.#opened.push(d);
+      }
     }
     return { cash: player.personal.cash, teamFunds: this.teamFunds };
   }

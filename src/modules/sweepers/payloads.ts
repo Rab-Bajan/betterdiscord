@@ -410,3 +410,13 @@ export function parseVoiceShout(payload: unknown): VoiceShout {
   const reader = PayloadReader.strict(payload);
   return { channelId: reader.requireString('channelId', CHANNEL_ID), line: reader.requireInt('line', { min: 0, max: SHOUT_LINES - 1 }) };
 }
+
+/** `miskolc:cheat` (any player): fixed-size boosts, no free amounts. */
+export const CHEATS = ['cash', 'funds', 'unlock'] as const;
+export type Cheat = (typeof CHEATS)[number];
+
+/** Parses `{ channelId, cheat }`. */
+export function parseCheat(payload: unknown): { channelId: string; cheat: Cheat } {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), cheat: reader.requireEnum('cheat', CHEATS) };
+}

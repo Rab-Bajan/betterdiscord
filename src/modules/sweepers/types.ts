@@ -60,7 +60,8 @@ export const SWEEPERS_EVENTS = Object.freeze({
   voiceShout: 'miskolc:voice_shout',
   roomSecurity: 'miskolc:room_security',
   securityUpdate: 'miskolc:security_update',
-  districtCleared: 'miskolc:district_cleared'
+  districtCleared: 'miskolc:district_cleared',
+  cheat: 'miskolc:cheat'
 } as const);
 
 /** `miskolc:district_cleared` (Phase I, 141), room-wide once per district per room. */

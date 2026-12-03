@@ -9,7 +9,7 @@ import { SWEEPERS_ERRORS, SweepersError } from './SweepersError.ts';
 import type { PlayerIdentity } from './SweepersPlayer.ts';
 import type { SweepersService } from './SweepersService.ts';
 import {
-  parseBuyUpgrade, parseChannel, parseDeleteStructure, parseLogisticsAction, parsePlaceStructure, parsePlayerAction, parsePlayerInput,
+  parseBuyUpgrade, parseChannel, parseCheat, parseDeleteStructure, parseLogisticsAction, parsePlaceStructure, parsePlayerAction, parsePlayerInput,
   parseRobotAction, parseRobotCommand, parseRoomRequest, parseRoomSecurity, parseSweepHit, parseTieBag, parseVehicleAction, parseVehicleDrive, parseVehicleEnter, parseVoiceShout
 } from './payloads.ts';
 import { SWEEPERS_EVENTS } from './types.ts';
@@ -222,6 +222,13 @@ export class SweepersController extends SocketController {
     this.listen(socket, SWEEPERS_EVENTS.roomSecurity, (payload) => {
       limited(this.#securityLimit, payload);
       return this.#service.roomSecurity(socket.id, parseRoomSecurity(payload));
+    });
+
+    // F8 cheat menu: open to every player in the room (user decision).
+    this.listen(socket, SWEEPERS_EVENTS.cheat, (payload) => {
+      limited(this.#securityLimit, payload);
+      const { channelId, cheat } = parseCheat(payload);
+      return { ok: true, ...this.#service.cheat(socket.id, channelId, cheat) };
     });
 
     this.listen(socket, SWEEPERS_EVENTS.buyUpgrade, (payload) => {
