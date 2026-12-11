@@ -132,6 +132,7 @@ export class ModerationService {
     const { policy } = this.#d;
     const acc = this.#account(f);
     if (acc.passwordHash === GUEST_PASSWORD_HASH) throw new AdminActionError(ADMIN_TEXT.guestAccount);
+    if (policy.isBanned(acc.id)) throw new AdminActionError(ADMIN_TEXT.bannedAccount);
     if (policy.isOwnerName(acc.username) || policy.repo.getRole(acc.id)) throw new AdminActionError(ADMIN_TEXT.alreadyAdmin);
     const at = policy.now();
     policy.repo.grantRole(acc.id, me.username, at);

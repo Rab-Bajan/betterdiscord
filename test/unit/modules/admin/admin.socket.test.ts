@@ -86,6 +86,13 @@ test('grant and revoke update every live session of the account; rank rules hold
   assert.ok(ghostRow);
   assert.deepEqual(await ack(boss.client, 'admin:role-grant', { accountId: ghostRow.accountId }), { ok: false, error: 'Vendég fiók nem lehet admin.' });
 
+  // A banned account cannot be granted.
+  const benny = await authed('auth:register', 'Benny');
+  assert.equal((await ack(boss.client, 'admin:ban', { accountId: benny.user.accountId })).ok, true);
+  assert.deepEqual(await ack(boss.client, 'admin:role-grant', { accountId: benny.user.accountId }), { ok: false, error: 'Kitiltott fiók nem lehet admin.' });
+  assert.equal((await ack(boss.client, 'admin:unban', { accountId: benny.user.accountId })).ok, true);
+  benny.client.close();
+
   // Bea (admin) against the owner and against another admin.
   assert.deepEqual(await ack(bea1.client, 'admin:role-revoke', { accountId: ownerAccountId }), { ok: false, error: 'A tulajdonos jogai nem vonhatók vissza.' });
   assert.deepEqual(await ack(bea1.client, 'admin:kick', { accountId: ownerAccountId }), { ok: false, error: 'Ezt a felhasználót nem módosíthatod.' });

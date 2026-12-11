@@ -50,6 +50,7 @@ export const ADMIN_TEXT = Object.freeze({
   alreadyAdmin: 'Már admin.',
   notAdmin: 'Nem admin.',
   guestAccount: 'Vendég fiók nem lehet admin.',
+  bannedAccount: 'Kitiltott fiók nem lehet admin.',
   demoteFirst: 'Adminnal ezt nem teheted – előbb vond vissza az admin jogot.',
   nameInvalid: 'A felhasználónév 2 és 24 karakter közötti legyen!',
   nameTaken: 'Ez a név már foglalt egy másik felhasználó által!',
