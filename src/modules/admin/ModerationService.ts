@@ -303,9 +303,11 @@ export class ModerationService {
 
   // --- announcements, audit, stats ---
 
-  announce(f: AdminFields, me: PresenceUser): { id: string } {
+  /** `allow` is the announcement rate limit, consumed only by a valid request. */
+  announce(f: AdminFields, me: PresenceUser, allow: () => boolean = () => true): { id: string } {
     const text = reqString(f, 'text', 500);
     const level = oneOf(f, 'level', ['info', 'warn'] as const, 'info');
+    if (!allow()) throw new AdminActionError(ADMIN_TEXT.rateLimited);
     const id = randomUUID();
     this.#d.io.emit('server:announcement', { id, text, level, by: me.username, at: this.#d.policy.now() });
     return { id };

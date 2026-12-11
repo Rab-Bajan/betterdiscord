@@ -98,10 +98,7 @@ export class AdminController extends SocketController {
     on('admin:chat-recent', (f) => m.chatRecent(f));
     on('admin:chat-delete', (f) => m.chatDelete(f), withResult('channel', 'channelId'));
     on('admin:chat-purge', (f) => m.chatPurge(f), withResult('channel', 'channelId'));
-    on('admin:announce', (f, me) => {
-      if (!announceLimiter.tryAcquire(this.#now())) throw new Error(ADMIN_TEXT.rateLimited);
-      return m.announce(f, me);
-    }, (_f, r) => ({ type: 'server', id: typeof r['id'] === 'string' ? r['id'] : null }));
+    on('admin:announce', (f, me) => m.announce(f, me, () => announceLimiter.tryAcquire(this.#now())), (_f, r) => ({ type: 'server', id: typeof r['id'] === 'string' ? r['id'] : null }));
     on('admin:audit', (f) => m.audit(f));
     on('admin:stats', () => m.stats());
   }
