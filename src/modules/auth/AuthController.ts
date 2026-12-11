@@ -98,7 +98,7 @@ export class AuthController extends SocketController {
         return;
       }
       this.#establishUserSession(socket, {
-        accountId: accountId || null,
+        accountId: accountId && auth.isGuestAccount(accountId) ? accountId : null,
         username: name,
         avatarColor: avatarColor || DEFAULT_AVATAR_COLOR,
         avatarUrl: avatarUrl || null
@@ -114,7 +114,7 @@ export class AuthController extends SocketController {
         return;
       }
 
-      const res = auth.updateProfile(user.accountId, input);
+      const res = auth.updateProfile(user.accountId, input, user.authenticated === true);
       if (!res.success) {
         socket.emit('profile:error', { error: res.error });
         return;
