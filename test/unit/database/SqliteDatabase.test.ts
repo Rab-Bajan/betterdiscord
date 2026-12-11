@@ -6,7 +6,11 @@ import { IN_MEMORY, MIGRATIONS, SchemaMigrator, SqliteDatabase } from '../../../
 import { makeTmpDir, schemaSnapshot } from './support.ts';
 
 const EXPECTED_TABLES = [
+  'account_last_seen',
+  'account_roles',
+  'account_sanctions',
   'accounts',
+  'admin_audit_log',
   'auth_tokens',
   'calls',
   'channel_messages',
@@ -21,6 +25,7 @@ const EXPECTED_TABLES = [
 ];
 
 const EXPECTED_INDEXES = [
+  'idx_admin_audit_created',
   'idx_auth_tokens_account',
   'idx_calls_dm',
   'idx_channel_messages_channel',
@@ -113,7 +118,8 @@ test('migrations are listed in legacy order, additions last', () => {
       'auth_tokens',
       'phobia',
       'miskolc_sweepers',
-      'miskolc_player_stats.stats_json'
+      'miskolc_player_stats.stats_json',
+      'admin'
     ]
   );
 });
