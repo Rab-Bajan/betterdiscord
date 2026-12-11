@@ -90,13 +90,14 @@ export class AccessPolicy {
   }
 
   /**
-   * Active timeout of a session: by its account id, else (guest) by an account of the same name.
-   * Null when none or expired.
+   * Active timeout of a session: by its account id or by an account of the same name (like
+   * {@link isBannedGuest}), so a fake id does not dodge a mute. Null when none or expired.
    */
   mutedUntil(user: Pick<PresenceUser, 'accountId' | 'username'>): { until: number; reason: string | null } | null {
-    const s = user.accountId ? this.repo.getSanction(user.accountId) : this.repo.getSanctionByUsername(user.username);
-    if (!s || s.mutedUntil === null || s.mutedUntil <= this.#now()) return null;
-    return { until: s.mutedUntil, reason: s.muteReason };
+    for (const s of [user.accountId ? this.repo.getSanction(user.accountId) : null, this.repo.getSanctionByUsername(user.username)]) {
+      if (s && s.mutedUntil !== null && s.mutedUntil > this.#now()) return { until: s.mutedUntil, reason: s.muteReason };
+    }
+    return null;
   }
 
   touchLastSeen(accountId: string | null | undefined): void {

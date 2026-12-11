@@ -74,6 +74,7 @@ test('mutedUntil: active, expired, by guest name; last seen', (t) => {
   policy.repo.setMute('m', 2000, 'boss', 'r');
   assert.deepEqual(policy.mutedUntil({ accountId: 'm', username: 'Mia' }), { until: 2000, reason: 'r' });
   assert.deepEqual(policy.mutedUntil({ accountId: null, username: 'mia' }), { until: 2000, reason: 'r' });
+  assert.deepEqual(policy.mutedUntil({ accountId: 'fake', username: 'MIA' }), { until: 2000, reason: 'r' }, 'a fake id does not dodge the mute');
   setNow(2000);
   assert.equal(policy.mutedUntil({ accountId: 'm', username: 'Mia' }), null);
   policy.touchLastSeen('m');
