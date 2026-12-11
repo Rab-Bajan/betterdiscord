@@ -196,8 +196,51 @@ export const MISKOLC_STATS_JSON_MIGRATION: Migration = addColumnStep(
   'ALTER TABLE miskolc_player_stats ADD COLUMN stats_json TEXT'
 );
 
+const ADMIN_SQL = `
+  CREATE TABLE IF NOT EXISTS account_roles (
+    account_id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    granted_by TEXT,
+    granted_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS account_sanctions (
+    account_id TEXT PRIMARY KEY,
+    banned_at INTEGER,
+    banned_by TEXT,
+    ban_reason TEXT,
+    muted_until INTEGER,
+    muted_by TEXT,
+    mute_reason TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS account_last_seen (
+    account_id TEXT PRIMARY KEY,
+    last_seen_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    actor_account_id TEXT,
+    actor_username TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT,
+    target_id TEXT,
+    target_label TEXT,
+    details TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at);
+`;
+
+/** Admin roles, sanctions, last-seen and the audit log; AccessPolicy also applies it to the shared legacy connection. */
+export const ADMIN_MIGRATION: Migration = execStep('admin', ADMIN_SQL);
+
 /** Tables (and their indexes) that exist only in the new schema, never in legacy database.js. */
-export const NON_LEGACY_TABLES: readonly string[] = Object.freeze(['miskolc_rooms', 'miskolc_player_stats', 'miskolc_world_structures']);
+export const NON_LEGACY_TABLES: readonly string[] = Object.freeze([
+  'miskolc_rooms', 'miskolc_player_stats', 'miskolc_world_structures',
+  'account_roles', 'account_sanctions', 'account_last_seen', 'admin_audit_log'
+]);
 
 /** Schema steps in the exact order database.js applies them, then the additions without a legacy counterpart. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -221,5 +264,6 @@ export const MIGRATIONS: readonly Migration[] = [
   execStep('auth_tokens', AUTH_TOKENS_SQL),
   execStep('phobia', PHOBIA_SQL),
   MISKOLC_SWEEPERS_MIGRATION,
-  MISKOLC_STATS_JSON_MIGRATION
+  MISKOLC_STATS_JSON_MIGRATION,
+  ADMIN_MIGRATION
 ];
