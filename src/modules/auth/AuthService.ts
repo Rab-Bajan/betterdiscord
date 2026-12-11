@@ -23,7 +23,9 @@ export const AUTH_ERRORS = Object.freeze({
   wrongPassword: 'Helytelen jelszó!',
   missingToken: 'Hiányzó token!',
   invalidToken: 'Érvénytelen vagy lejárt munkamenet token!',
-  profileNameTaken: 'Ez a név már foglalt egy másik felhasználó által!'
+  profileNameTaken: 'Ez a név már foglalt egy másik felhasználó által!',
+  banned: 'A fiókod ki van tiltva.',
+  nameReserved: 'Ez a név fenntartott.'
 });
 
 export interface AuthServiceDeps {
@@ -33,6 +35,8 @@ export interface AuthServiceDeps {
   hasher?: PasswordHasher;
   tokenGenerator?: TokenGenerator;
   ids?: IdSource;
+  /** Banned accounts cannot log in or resume a token (admin ban). */
+  isBanned?: (accountId: string) => boolean;
 }
 
 /** Legacy `sanitizeAccount`: strips credentials and applies avatar defaults. */
@@ -57,6 +61,7 @@ export class AuthService {
   readonly #hasher: PasswordHasher;
   readonly #tokenGenerator: TokenGenerator;
   readonly #ids: IdSource;
+  readonly #isBanned: (accountId: string) => boolean;
 
   constructor(deps: AuthServiceDeps) {
     this.#accounts = deps.accounts;
@@ -65,6 +70,7 @@ export class AuthService {
     this.#hasher = deps.hasher ?? new PasswordHasher();
     this.#tokenGenerator = deps.tokenGenerator ?? new TokenGenerator();
     this.#ids = deps.ids ?? defaultIdSource;
+    this.#isBanned = deps.isBanned ?? (() => false);
   }
 
   /** Creates a password account (name 2-24 chars after trim, password ≥ 4) and issues a token. */
@@ -108,6 +114,7 @@ export class AuthService {
     if (!this.#hasher.verify(password, account.salt, account.passwordHash)) {
       return { success: false, error: AUTH_ERRORS.wrongPassword };
     }
+    if (this.#isBanned(account.id)) return { success: false, error: AUTH_ERRORS.banned };
     const token = this.#issueToken(account.id);
     this.#logger.info(`[SQLite Auth] Sikeres bejelentkezés: ${account.username} (${account.id})`);
     return { success: true, user: toPublicUser(account), token };
@@ -120,6 +127,7 @@ export class AuthService {
     if (!account) {
       return { success: false, error: AUTH_ERRORS.invalidToken };
     }
+    if (this.#isBanned(account.id)) return { success: false, error: AUTH_ERRORS.banned };
     this.#logger.info(`[SQLite Auth] Token sikeresen hitelesítve: ${account.username} (${account.id})`);
     return { success: true, user: toPublicUser(account), token };
   }
