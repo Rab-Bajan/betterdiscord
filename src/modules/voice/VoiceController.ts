@@ -12,6 +12,8 @@ export interface VoiceHooks {
   onRoomJoined(socket: Socket, channelId: string): void;
   /** Speaking changes (feeds MiskolcPhobia). */
   onUserSpeaking(socketId: string, isSpeaking: boolean): void;
+  /** False refuses a `voice:join` (the hook answers the socket itself). Absent: always allowed. */
+  canJoin?(socket: Socket): boolean;
 }
 
 /** Loggers with the legacy console prefixes. */
@@ -54,6 +56,12 @@ export class VoiceController extends SocketController {
     on('voice:state-change', (f) => { this.#stateChange(socket, f['isMuted'], f['isDeafened']); });
   }
 
+  /** Admin force-leave: runs the `voice:leave` logic for a connected socket (no-op otherwise). */
+  forceLeave(socketId: string): void {
+    const socket = this.#io.sockets.sockets.get(socketId);
+    if (socket) this.#leave(socket);
+  }
+
   #broadcastStates(): void {
     this.#io.emit('voice:states-updated', this.#presence.getVoiceChannelState());
   }
@@ -61,6 +69,7 @@ export class VoiceController extends SocketController {
   #join(socket: Socket, channelId: unknown): void {
     // Legacy only checked truthiness; the frontend always sends a string id.
     if (typeof channelId !== 'string' || !channelId || !this.#voice.user(socket.id)) return;
+    if (this.#hooks.canJoin && !this.#hooks.canJoin(socket)) return;
     const previous = this.#voice.user(socket.id)?.voiceChannel;
     if (previous) {
       socket.leave(previous);

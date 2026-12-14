@@ -6,22 +6,34 @@ const DEFAULT_AVATAR_COLOR = '#7655F5';
 /** Decides whether a username has admin rights (legacy state.js `isAdminUsername`). */
 export type AdminNamePolicy = (name: unknown) => boolean;
 
+/** DB-backed admin roles and last-seen bookkeeping (AccessPolicy); absent = env names only. */
+export interface SessionAccess {
+  hasAdminRole(accountId: string): boolean;
+  touchLastSeen(accountId: string): void;
+}
+
 /**
  * Per-socket user sessions in the shared {@link UserRegistry} (legacy authHandler
  * `establishUserSession` and the profile/logout/disconnect bookkeeping).
  *
  * Authorization rules preserved exactly:
- * - admin only for an *authenticated* (password/token) session whose name is an admin name;
- *   a guest using an admin name never is;
- * - a rename can only drop admin rights, never grant them.
+ * - admin only for an *authenticated* (password/token) session whose name is an admin (owner)
+ *   name or whose account holds a DB admin role; a guest never is;
+ * - a rename can only drop admin rights, never grant them (a DB role survives a rename).
  */
 export class UserSessionService {
   readonly #users: UserRegistry;
   readonly #isAdminName: AdminNamePolicy;
+  readonly #access: SessionAccess | undefined;
 
-  constructor(users: UserRegistry, isAdminName: AdminNamePolicy) {
+  constructor(users: UserRegistry, isAdminName: AdminNamePolicy, access?: SessionAccess) {
     this.#users = users;
     this.#isAdminName = isAdminName;
+    this.#access = access;
+  }
+
+  #isAdmin(accountId: string | null, username: string): boolean {
+    return this.#isAdminName(username) || (!!accountId && !!this.#access?.hasAdminRole(accountId));
   }
 
   /** Creates (or replaces) the session of `socketId` and returns the stored, live user object. */
@@ -40,10 +52,11 @@ export class UserSessionService {
       isScreenSharing: false,
       isCameraOn: false,
       authenticated,
-      isAdmin: authenticated && this.#isAdminName(data.username),
+      isAdmin: authenticated && this.#isAdmin(data.accountId || null, data.username),
       speedTest: null
     };
     this.#users.set(socketId, user);
+    if (authenticated && user.accountId) this.#access?.touchLastSeen(user.accountId);
     return user;
   }
 
@@ -55,13 +68,15 @@ export class UserSessionService {
   /** Applies a successful profile update to the live session object (mutated in place). */
   applyProfile(user: PresenceUser, profile: PublicUser): void {
     user.username = profile.username;
-    user.isAdmin = user.isAdmin && this.#isAdminName(profile.username);
+    user.isAdmin = user.isAdmin && this.#isAdmin(user.accountId, profile.username);
     user.avatarColor = profile.avatarColor;
     user.avatarUrl = profile.avatarUrl;
   }
 
   /** Ends the session of `socketId`; true if there was one. */
   end(socketId: string): boolean {
+    const user = this.#users.get(socketId);
+    if (user?.authenticated && user.accountId) this.#access?.touchLastSeen(user.accountId);
     return this.#users.delete(socketId);
   }
 }

@@ -15,6 +15,16 @@ const BY_CHANNEL_SQL = `
   ORDER BY created_at ASC 
   LIMIT 200
 `;
+const RECENT_SQL = `
+  SELECT * FROM (SELECT *, rowid AS rid FROM channel_messages WHERE channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)
+  ORDER BY created_at ASC, rid ASC
+`;
+const LATEST_IDS_SQL = 'SELECT id FROM channel_messages WHERE channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?';
+const DELETE_SQL = 'DELETE FROM channel_messages WHERE channel_id = ? AND id = ?';
+const COUNTS_SQL = `
+  SELECT channel_id AS channelId, COUNT(*) AS count, SUM(created_at >= ?) AS recent
+  FROM channel_messages GROUP BY channel_id
+`;
 
 /** Text-channel messages (`channel_messages` table). */
 export class ChannelMessageRepository extends BaseRepository {
@@ -51,5 +61,27 @@ export class ChannelMessageRepository extends BaseRepository {
       result[cid] = this.getChannelMessages(cid);
     }
     return result;
+  }
+
+  /** The newest `limit` messages of a channel, oldest first. */
+  getRecent(channelId: string, limit: number): ChannelMessage[] {
+    return (this.statement(RECENT_SQL).all(channelId, limit) as ChannelMessageRow[]).map(formatMessageRow);
+  }
+
+  /** Ids of the newest `n` messages of a channel, newest first. */
+  getLatestIds(channelId: string, n: number): string[] {
+    return (this.statement(LATEST_IDS_SQL).all(channelId, n) as { id: string }[]).map((r) => r.id);
+  }
+
+  /** Deletes the given messages of one channel; returns the ids that existed. */
+  deleteByIds(channelId: string, ids: readonly string[]): string[] {
+    const stmt = this.statement(DELETE_SQL);
+    return this.db.transaction(() => ids.filter((id) => stmt.run(channelId, id).changes > 0))();
+  }
+
+  /** Message count per channel, with how many were created at or after `since`. */
+  counts(since: number): Array<{ channelId: string; count: number; recent: number }> {
+    return (this.statement(COUNTS_SQL).all(since) as Array<{ channelId: string; count: number; recent: number | null }>)
+      .map((r) => ({ ...r, recent: r.recent ?? 0 }));
   }
 }
