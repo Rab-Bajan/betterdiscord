@@ -45,7 +45,8 @@ function seedWorld(): void {
   const spawn = spawnPose(1);
   paint(world, spawn.x, spawn.z, 2.5, 0xf0);
   const database = new SqliteDatabase(dbPath);
-  new SweepersRepository(database).saveRoom({ roomId: ROOM, state: { v: 3, debris: world.record() }, cleanliness: {}, teamFunds: 0, lastSaved: 1 }, [], null);
+  // Every district already celebrated (Phase I): a spotless test world must not pay the 141 bonuses.
+  new SweepersRepository(database).saveRoom({ roomId: ROOM, state: { v: 3, debris: world.record(), economy: { cleared: 63 } }, cleanliness: {}, teamFunds: 0, lastSaved: 1 }, [], null);
   database.close();
 }
 

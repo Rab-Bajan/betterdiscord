@@ -358,7 +358,7 @@ export class LogisticsWorld {
   add(spec: PlaceSpec, base: number, id: number | null = null, flags = 0): Structure | null {
     const sid = id ?? lowestFree(this.structures);
     if (sid === null || sid === LANDMARK_HOPPER) return null;
-    const st: Structure = { id: sid, type: spec.type, x: spec.x, z: spec.z, rot: spec.rot, lvl: spec.lvl, base, flags, wear: 0, rect: footprint(spec.type, spec.x, spec.z, spec.rot) };
+    const st: Structure = { id: sid, type: spec.type, x: spec.x, z: spec.z, rot: spec.rot, lvl: spec.lvl, base, flags, wear: 0, rect: footprint(spec.type, spec.x, spec.z, spec.rot), by: null };
     this.structures.set(sid, st);
     const type = structSpec(st.type);
     if (type.ins.length > 0 || type.outs.length > 0) {

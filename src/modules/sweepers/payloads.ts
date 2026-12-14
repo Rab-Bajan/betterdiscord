@@ -1,4 +1,4 @@
-// Parsers for the untrusted client payloads of the sweepers events (Phases A–F).
+// Parsers for the untrusted client payloads of the sweepers events (Phases A–G).
 import { ValidationError } from '../../core/errors/ValidationError.ts';
 import { INVALID_PAYLOAD_MESSAGE, PayloadReader } from '../../core/validation/PayloadReader.ts';
 import { isPlainObject } from '../../core/validation/isPlainObject.ts';
@@ -8,8 +8,11 @@ import { TOOL_COUNT } from './debris/tables.ts';
 import { onLattice } from './logistics/placement.ts';
 import { CRANE, MACHINES, STOCK_TIERS, STRUCT_TYPE_COUNT, structSpec, THROW_MAX_POWER } from './logistics/tables.ts';
 import { PLAYER_ANIM_STATES } from './types.ts';
+import { ROBOT, ROBOT_TYPE_COUNT, ROBOT_UPGRADES } from './robots/tables.ts';
 import { MAX_SEATS, VEHICLE_TYPE_COUNT } from './vehicles/tables.ts';
 import type { PlayerAnimState } from './types.ts';
+import { SECURITY_TOGGLES } from './security.ts';
+import type { SecurityToggle } from './security.ts';
 
 const CHANNEL_ID = { trim: true, maxLength: 64 } as const;
 /** Coordinates beyond this are garbage, not a position to clamp. */
@@ -125,7 +128,7 @@ export function parsePlayerAction(payload: unknown): PlayerAction {
 
 /**
  * Parses `{ channelId, item, tier?, level?, qty? }`: `tier` is required for tool (1..6), repair (1..3), bag (0..2),
- * blueprint (0..3), license (1..5), vehicle (0..5) and jerrycan (0..1), `level` for width, pack and hard; bag `qty` is 1, 5 or 10 (default 1).
+ * blueprint (0..3), license (1..5), vehicle (0..5), jerrycan (0..1), robot (0..2) and robotUpg (0..2), `level` for width, pack and hard; bag `qty` is 1, 5 or 10 (default 1).
  */
 export function parseBuyUpgrade(payload: unknown): BuyRequest {
   const reader = PayloadReader.strict(payload);
@@ -142,6 +145,8 @@ export function parseBuyUpgrade(payload: unknown): BuyRequest {
   if (item === 'license') return { channelId, item, tier: reader.requireInt('tier', { min: 1, max: 5 }) };
   if (item === 'vehicle') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: VEHICLE_TYPE_COUNT - 1 }) };
   if (item === 'jerrycan') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: 1 }) };
+  if (item === 'robot') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: ROBOT_TYPE_COUNT - 1 }) };
+  if (item === 'robotUpg') return { channelId, item, tier: reader.requireInt('tier', { min: 0, max: ROBOT_UPGRADES.length - 1 }) };
   return { channelId, item };
 }
 
@@ -330,4 +335,88 @@ export function parseVehicleAction(payload: unknown): VehicleAction {
     case 'repair':
       return { channelId, kind, id: reader.requireInt('id', { min: 1, max: MAX_VEHICLE_ID }) };
   }
+}
+
+// ---- Phase G ----
+
+/** `miskolc:robot_command` (zone only for a dispatch; its range is checked by the rules, G.4). */
+export interface RobotCommand {
+  channelId: string;
+  id: number;
+  cmd: 'dispatch' | 'follow' | 'recall';
+  zone?: { x: number; z: number; r: number };
+}
+
+export const ROBOT_COMMANDS = Object.freeze(['dispatch', 'follow', 'recall'] as const);
+
+/** Parses `{ channelId, id: 1..15, cmd, zone?: { x, z, r } }` (finite numbers). */
+export function parseRobotCommand(payload: unknown): RobotCommand {
+  const reader = PayloadReader.strict(payload);
+  const channelId = reader.requireString('channelId', CHANNEL_ID);
+  const id = reader.requireInt('id', { min: 1, max: ROBOT.maxId });
+  const cmd = reader.requireEnum('cmd', ROBOT_COMMANDS);
+  const zoneRaw = isPlainObject(payload) && Object.hasOwn(payload, 'zone') ? payload['zone'] : undefined;
+  if (zoneRaw === undefined || zoneRaw === null) return { channelId, id, cmd };
+  if (!isPlainObject(zoneRaw)) throw new ValidationError(INVALID_PAYLOAD_MESSAGE, { field: 'zone', reason: 'type', message: '"zone" must be an object.' });
+  return { channelId, id, cmd, zone: { x: finite(zoneRaw, 'x'), z: finite(zoneRaw, 'z'), r: finite(zoneRaw, 'r') } };
+}
+
+/** `miskolc:robot_action`. */
+export interface RobotAction {
+  channelId: string;
+  id: number;
+  kind: 'free';
+}
+
+/** Parses `{ channelId, id: 1..15, kind: 'free' }`. */
+export function parseRobotAction(payload: unknown): RobotAction {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), id: reader.requireInt('id', { min: 1, max: ROBOT.maxId }), kind: reader.requireEnum('kind', ['free'] as const) };
+}
+
+/** `miskolc:room_security` (Phase I): at least one toggle or `transfer` (a short player id). */
+export interface RoomSecurityRequest extends Partial<Record<SecurityToggle, boolean>> {
+  channelId: string;
+  transfer?: number;
+}
+
+/** Parses `{ channelId, guestBuild?, ignitionLock?, protectBelts?, guestRobots?, transfer? }`; an empty change is invalid. */
+export function parseRoomSecurity(payload: unknown): RoomSecurityRequest {
+  const reader = PayloadReader.strict(payload);
+  const request: RoomSecurityRequest = { channelId: reader.requireString('channelId', CHANNEL_ID) };
+  for (const toggle of SECURITY_TOGGLES) {
+    const value = reader.optionalBoolean(toggle);
+    if (value !== undefined) request[toggle] = value;
+  }
+  const transfer = reader.optionalInt('transfer', { min: 1, max: MAX_UINT16 });
+  if (transfer !== undefined) request.transfer = transfer;
+  if (Object.keys(request).length === 1) {
+    throw new ValidationError(INVALID_PAYLOAD_MESSAGE, { field: 'guestBuild', reason: 'required', message: 'At least one setting or "transfer" is required.' });
+  }
+  return request;
+}
+
+/** The shout wheel has 8 sectors (H.8). */
+export const SHOUT_LINES = 8;
+
+/** `miskolc:voice_shout`. */
+export interface VoiceShout {
+  channelId: string;
+  line: number;
+}
+
+/** Parses `{ channelId, line: 0..7 }`. */
+export function parseVoiceShout(payload: unknown): VoiceShout {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), line: reader.requireInt('line', { min: 0, max: SHOUT_LINES - 1 }) };
+}
+
+/** `miskolc:cheat` (any player): fixed-size boosts, no free amounts. */
+export const CHEATS = ['cash', 'funds', 'unlock'] as const;
+export type Cheat = (typeof CHEATS)[number];
+
+/** Parses `{ channelId, cheat }`. */
+export function parseCheat(payload: unknown): { channelId: string; cheat: Cheat } {
+  const reader = PayloadReader.strict(payload);
+  return { channelId: reader.requireString('channelId', CHANNEL_ID), cheat: reader.requireEnum('cheat', CHEATS) };
 }

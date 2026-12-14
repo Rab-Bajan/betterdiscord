@@ -5,6 +5,7 @@ import { emptyLoad } from '../debris/personal.ts';
 import type { Load } from '../debris/personal.ts';
 import { jackpotOf } from '../debris/tables.ts';
 import type { WorldStructureRecord } from '../SweepersRepository.ts';
+import { isStorableKey } from '../security.ts';
 import type { LogisticsWorld } from './LogisticsWorld.ts';
 import { checkPlacement, exceededCap } from './placement.ts';
 import type { PlacementWorld } from './placement.ts';
@@ -45,7 +46,8 @@ export function structureRecords(world: LogisticsWorld, roomId: string): WorldSt
     y: st.base,
     z: st.z,
     rotY: rotYOf(st.rot),
-    config: { v: 1, rot: st.rot, lvl: st.lvl, jam: (st.flags & FLAG_JAM) !== 0, wear: Math.round(st.wear * 1000) / 1000, grease: (st.flags >> GREASE_SHIFT) & GREASE_ALL }
+    config: { v: 1, rot: st.rot, lvl: st.lvl, jam: (st.flags & FLAG_JAM) !== 0, wear: Math.round(st.wear * 1000) / 1000, grease: (st.flags >> GREASE_SHIFT) & GREASE_ALL,
+      ...(st.by !== null ? { by: st.by } : {}) }
   }));
 }
 
@@ -68,6 +70,7 @@ interface ParsedStructure {
   jam: boolean;
   wear: number;
   grease: number;
+  by: string | null;
 }
 
 function parseStructure(record: WorldStructureRecord, roomId: string): ParsedStructure | null {
@@ -89,10 +92,12 @@ function parseStructure(record: WorldStructureRecord, roomId: string): ParsedStr
   if (!isUint(lvl, 2) || lvl < spec.lvlMin || lvl > spec.lvlMax) return null;
   const wear = config['wear'];
   const grease = config['grease'];
+  const by = config['by'];
   return {
     n, type, x: record.x, z: record.z, rot, lvl, jam: config['jam'] === true,
     wear: typeof wear === 'number' && Number.isFinite(wear) ? Math.min(100_000, Math.max(0, wear)) : 0,
-    grease: isUint(grease, GREASE_ALL) ? grease : 0
+    grease: isUint(grease, GREASE_ALL) ? grease : 0,
+    by: isStorableKey(by) ? by : null
   };
 }
 
@@ -128,7 +133,10 @@ export function loadStructures(world: LogisticsWorld, placement: Omit<PlacementW
       const wear = wears ? row.wear : 0;
       const flags = (row.jam && isJunction(row.type) ? FLAG_JAM : 0) | (wear >= MAINT_KG ? FLAG_SMOKE | (row.grease << GREASE_SHIFT) : 0);
       const st = world.add(spec, base, row.n, flags);
-      if (st) st.wear = wear;
+      if (st) {
+        st.wear = wear;
+        st.by = row.by;
+      }
     } catch (err) {
       warnings.push(`structure ${row.n} rejected: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -41,6 +41,18 @@ export const INITIAL_STATE_ORDER: readonly ModuleName[] = Object.freeze(
   ['chat', 'casino', 'watchParty', 'chess', 'browser', 'empire', 'phobia', 'sweepers'] as const
 );
 
+/** Admin hooks of the TS chat module; the legacy chat lacks them, so admin treats them as optional. */
+export interface ChatModerationApi {
+  /** Deletes messages of a channel from SQLite and the live cache; returns the ids that existed. */
+  deleteMessages(channelId: string, ids: readonly string[]): string[];
+}
+
+/** Admin hooks of the TS voice module (the legacy voice returns no api). */
+export interface VoiceModerationApi {
+  /** Takes the socket out of its voice room exactly like `voice:leave`. */
+  forceLeave(socketId: string): void;
+}
+
 /**
  * Public API each module exposes to the modules mounted after it: the same
  * shape the legacy factory returned (an override must keep it).
@@ -53,13 +65,14 @@ export interface ModuleApis {
   dm: L.LegacyDm;
   browser: L.LegacyBrowser;
   call: unknown;
-  chat: L.LegacyChat;
+  chat: L.LegacyChat & Partial<ChatModerationApi>;
   whiteboard: L.LegacyWhiteboard;
   game: L.LegacyGame;
   empire: L.LegacyEmpire;
   phobia: L.LegacyPhobia;
   speedTest: unknown;
-  voice: unknown;
+  // void: the legacy voiceHandler returns nothing.
+  voice: Partial<VoiceModerationApi> | void;
   auth: unknown;
   admin: unknown;
   sweepers: SweepersApi;

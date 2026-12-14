@@ -18,6 +18,7 @@ export interface ChatMessage extends NewChannelMessage {
 export interface ChannelMessageStore {
   saveChannelMessage(msg: ChatMessage): unknown;
   loadAllChannelMessages(channelIds: Iterable<string>): Record<string, ChannelMessage[]>;
+  deleteByIds(channelId: string, ids: readonly string[]): string[];
 }
 
 /** Clock and randomness for ids/timestamps, injectable for tests. */
@@ -80,6 +81,26 @@ export class ChatService {
     this.#store.saveChannelMessage(message);
     this.#append(input.channelId, message);
     return message;
+  }
+
+  /**
+   * Admin delete: removes the messages from SQLite and from the cached channel list (in place, so
+   * `init:data` keeps the same object). Returns the ids found in either.
+   */
+  deleteMessages(channelId: string, ids: readonly string[]): string[] {
+    const wanted = new Set(ids);
+    const deleted = new Set(this.#store.deleteByIds(channelId, ids));
+    const list = Object.hasOwn(this.#messages, channelId) ? this.#messages[channelId] : undefined;
+    if (list) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const id = (list[i] as { id?: unknown }).id;
+        if (typeof id === 'string' && wanted.has(id)) {
+          list.splice(i, 1);
+          deleted.add(id);
+        }
+      }
+    }
+    return ids.filter((id) => deleted.has(id));
   }
 
   #build(user: PresenceUser, channelId: string, text: string, attachments: Attachment[]): ChatMessage {

@@ -77,6 +77,7 @@ export function exceededCap(structures: Iterable<Structure>, type: number): stri
   let fences = 0;
   let machines = 0;
   let garages = 0;
+  let docks = 0;
   for (const s of structures) {
     total++;
     if (isFoundation(s.type)) found++;
@@ -87,6 +88,7 @@ export function exceededCap(structures: Iterable<Structure>, type: number): stri
     if (s.type === TYPE.fence) fences++;
     if (isMachine(s.type)) machines++;
     if (s.type === TYPE.garage) garages++;
+    if (s.type === TYPE.dock) docks++;
   }
   if (total + 1 > CAPS.structures) return CAP_NAMES.structures;
   if (isFoundation(type) && found + 1 > CAPS.foundations) return CAP_NAMES.foundations;
@@ -97,6 +99,7 @@ export function exceededCap(structures: Iterable<Structure>, type: number): stri
   if (type === TYPE.fence && fences + 1 > CAPS.fences) return CAP_NAMES.fences;
   if (isMachine(type) && machines + 1 > CAPS.machines) return CAP_NAMES.machines;
   if (type === TYPE.garage && garages + 1 > CAPS.garages) return CAP_NAMES.garages;
+  if (type === TYPE.dock && docks + 1 > CAPS.docks) return CAP_NAMES.docks;
   return null;
 }
 

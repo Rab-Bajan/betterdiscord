@@ -413,11 +413,12 @@ function sweepTakes(tool: number, item: Item): boolean {
 /**
  * A vehicle brush / suction pass (Phase F, 95/96) over `region` into `into`, up to `freeKg`: cells at
  * f = 1 with `eff` (dust × 0.5 on heavy surfaces / drizzle, as C.3), whole piles while they fit, then the
- * items the industrial broom takes. Nothing is pushed; no stamina, no wear. Returns the kg and item ids taken.
+ * items the industrial broom takes. Nothing is pushed; no stamina, no wear. Returns the kg, the item ids taken and how many were iron.
  */
-export function brushSweep(ctx: BrushContext, region: Region, eff: number, freeKg: number, into: Load): { kg: number; items: number[] } {
+export function brushSweep(ctx: BrushContext, region: Region, eff: number, freeKg: number, into: Load): { kg: number; items: number[]; iron: number } {
   let free = Math.max(0, freeKg);
   let kg = 0;
+  let iron = 0;
   const items: number[] = [];
   for (const plan of planCells(ctx, region, { dust: true, seed: true }, { f: () => 1, effDust: (heavy) => eff * (heavy ? 0.5 : 1), effSeed: eff })) {
     const planKg = plan.dustKg + plan.seedKg;
@@ -438,8 +439,9 @@ export function brushSweep(ctx: BrushContext, region: Region, eff: number, freeK
     free -= itemKgNow;
     kg += itemKgNow;
     items.push(item.id);
+    if (item.kind === KIND.iron) iron++;
   }
-  return { kg, items };
+  return { kg, items, iron };
 }
 
 /** The leaf blower, LMB: cells → a pile 7 m ahead, loose cans scattered there; iron and copper stay. */

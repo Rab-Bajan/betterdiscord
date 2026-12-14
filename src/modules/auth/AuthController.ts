@@ -6,7 +6,7 @@ import { PayloadReader } from '../../core/validation/PayloadReader.ts';
 import type { Broadcaster } from '../presence/PresenceService.ts';
 import type { PresenceUser } from '../presence/UserRegistry.ts';
 import { legacyFields } from '../shared/legacyPayload.ts';
-import type { AuthService } from './AuthService.ts';
+import { AUTH_ERRORS, type AuthService } from './AuthService.ts';
 import type { AuthResult, ProfileInput, SessionData } from './types.ts';
 import type { UserSessionService } from './UserSessionService.ts';
 
@@ -31,6 +31,10 @@ export interface AuthControllerDeps {
   voiceChannels: readonly VoiceChannel[];
   /** Receives the legacy console lines verbatim and handler failures. */
   logger: Logger;
+  /** Guest `user:join` refused for a banned account's name or id. Absent: never. */
+  isBannedGuest?: (username: string, accountId: string | null) => boolean;
+  /** Owner (ADMIN_USERNAMES) names nobody may rename into. Absent: none. */
+  isReservedName?: (name: string) => boolean;
 }
 
 /**
@@ -88,9 +92,14 @@ export class AuthController extends SocketController {
       const avatarColor = r.optionalString('avatarColor');
       const avatarUrl = r.optionalString('avatarUrl');
       const accountId = r.optionalString('accountId');
+      const name = (username || `Felhasználó_${socket.id.substring(0, 4)}`).trim();
+      if (this.#deps.isBannedGuest?.(name, accountId || null)) {
+        socket.emit('auth:error', { error: AUTH_ERRORS.banned });
+        return;
+      }
       this.#establishUserSession(socket, {
-        accountId: accountId || null,
-        username: (username || `Felhasználó_${socket.id.substring(0, 4)}`).trim(),
+        accountId: accountId && auth.isGuestAccount(accountId) ? accountId : null,
+        username: name,
         avatarColor: avatarColor || DEFAULT_AVATAR_COLOR,
         avatarUrl: avatarUrl || null
       });
@@ -100,8 +109,12 @@ export class AuthController extends SocketController {
       const input = this.#readProfile(payload);
       const user = sessions.get(socket.id);
       if (!user) return;
+      if (this.#renamesIntoReserved(user.accountId, input.username)) {
+        socket.emit('profile:error', { error: AUTH_ERRORS.nameReserved });
+        return;
+      }
 
-      const res = auth.updateProfile(user.accountId, input);
+      const res = auth.updateProfile(user.accountId, input, user.authenticated === true);
       if (!res.success) {
         socket.emit('profile:error', { error: res.error });
         return;
@@ -122,6 +135,13 @@ export class AuthController extends SocketController {
       this.#broadcastPresence();
       logger.info(`[User] Kilépett: ${user.username} (${socket.id})`);
     });
+  }
+
+  /** A rename into an owner name is refused unless the session's account already has that name. */
+  #renamesIntoReserved(accountId: string | null, username: string | undefined): boolean {
+    if (!username || !this.#deps.isReservedName?.(username)) return false;
+    const current = accountId ? this.#deps.auth.getAccount(accountId)?.username : undefined;
+    return current?.toLowerCase() !== username.trim().toLowerCase();
   }
 
   /** `avatarUrl` keeps the null/'' vs absent distinction legacy relied on. */
