@@ -18,13 +18,13 @@ import type * as L from '../legacy/legacyModules.ts';
  */
 export const MODULE_ORDER = Object.freeze([
   'casino', 'watchParty', 'chess', 'codeEditor', 'dm', 'browser', 'call', 'chat', 'whiteboard',
-  'game', 'empire', 'phobia', 'speedTest', 'voice', 'auth', 'admin', 'sweepers'
+  'game', 'empire', 'phobia', 'speedTest', 'voice', 'auth', 'admin', 'sweepers', 'radio'
 ] as const);
 
 export type ModuleName = (typeof MODULE_ORDER)[number];
 
 /** Modules that exist only in TypeScript: mounted when an override provides them, otherwise skipped. */
-export const TS_ONLY_MODULES = Object.freeze(['sweepers'] as const);
+export const TS_ONLY_MODULES = Object.freeze(['sweepers', 'radio'] as const);
 
 export type TsOnlyModuleName = (typeof TS_ONLY_MODULES)[number];
 
@@ -76,6 +76,7 @@ export interface ModuleApis {
   auth: unknown;
   admin: unknown;
   sweepers: SweepersApi;
+  radio: void;
 }
 
 /** The shared better-sqlite3 connection (legacy database.js `db`), usable by every repository. */

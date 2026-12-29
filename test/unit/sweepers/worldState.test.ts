@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { DAY_MS, DAYLIGHT_MS, DayClock } from '../../../src/modules/sweepers/dayClock.ts';
 import { unlockedFor } from '../../../src/modules/sweepers/progression.ts';
 import { MAX_CLOCK_DAY, parseRoomState, ROOM_STATE_VERSION, serialiseRoomState } from '../../../src/modules/sweepers/roomState.ts';
-import { freshWeather, MAX_CATCH_UP_MS, WeatherScheduler } from '../../../src/modules/sweepers/weather.ts';
+import { freshWeather, MAX_CATCH_UP_MS, SPELL_GAP_DAYS, SPELL_LENGTH_DAYS, WEATHER_KINDS, WeatherScheduler } from '../../../src/modules/sweepers/weather.ts';
+import { Rng } from '../../../src/modules/sweepers/random.ts';
 import type { WeatherRecord } from '../../../src/modules/sweepers/weather.ts';
 
 test('unlock thresholds by lifetime revenue: 25 000 / 75 000 / 180 000 / 350 000 (×2)', () => {
@@ -44,7 +45,7 @@ function spells(record: WeatherRecord, days: number): Array<{ kind: string; star
   return found;
 }
 
-test('weather: seeded per room, a smog or drizzle spell every 2–3 days lasting 0.25–0.5 day', () => {
+test('weather: seeded per room, a smog, drizzle or snow spell every 2–3 days lasting 0.25–0.5 day', () => {
   assert.deepEqual(freshWeather('hang-chill'), freshWeather('hang-chill'));
   assert.notDeepEqual(freshWeather('hang-chill'), freshWeather('hang-gaming-1'));
   const fresh = freshWeather('hang-chill');
@@ -54,7 +55,7 @@ test('weather: seeded per room, a smog or drizzle spell every 2–3 days lasting
   const list = spells(fresh, 60);
   assert.ok(list.length >= 19 && list.length <= 30, `${list.length} spells in 60 days`);
   for (const [i, s] of list.entries()) {
-    assert.ok(s.kind === 'smog' || s.kind === 'drizzle');
+    assert.ok(s.kind === 'smog' || s.kind === 'drizzle' || s.kind === 'snow');
     const length = s.end - s.start;
     // Sampled every minute: the start is seen up to a minute late.
     assert.ok(length >= 0.25 * DAY_MS - 60_000 && length <= 0.5 * DAY_MS, `spell ${i} lasts ${length / DAY_MS} day`);
@@ -64,7 +65,7 @@ test('weather: seeded per room, a smog or drizzle spell every 2–3 days lasting
       assert.ok(gap >= 2 * DAY_MS - 60_000 && gap <= 3 * DAY_MS + 60_000, `gap ${gap / DAY_MS} day`);
     }
   }
-  assert.ok(new Set(list.map((s) => s.kind)).size === 2, 'both kinds occur');
+  assert.ok(new Set(list.map((s) => s.kind)).size === 3, 'every kind occurs');
   // Deterministic: the same record gives the same spells; a persisted mid-way record continues them.
   assert.deepEqual(spells(fresh, 60), list);
   const scheduler = new WeatherScheduler(fresh);
@@ -76,6 +77,43 @@ test('weather: seeded per room, a smog or drizzle spell every 2–3 days lasting
     original.advance(t);
   }
   assert.deepEqual(resumed.record(), original.record());
+});
+
+test('weather: snow only replaces some smog spells; every drizzle spell and all timing match the pre-snow schedule', () => {
+  // the schedule before snow existed: the same Rng draws, smog or drizzle
+  const legacy = (record: WeatherRecord, days: number): Array<{ kind: string; start: number; end: number }> => {
+    const out: Array<{ kind: string; start: number; end: number }> = [];
+    let r = record;
+    while (r.nextStart <= days * DAY_MS) {
+      const rng = new Rng(r.rng);
+      const kind = rng.chance(0.5) ? 'smog' : 'drizzle';
+      const until = r.nextStart + Math.round(rng.range(SPELL_LENGTH_DAYS[0], SPELL_LENGTH_DAYS[1]) * DAY_MS);
+      const nextStart = r.nextStart + Math.round(rng.range(SPELL_GAP_DAYS[0], SPELL_GAP_DAYS[1]) * DAY_MS);
+      out.push({ kind, start: r.nextStart, end: until });
+      r = { kind: 'clear', until: null, nextStart, rng: rng.state };
+    }
+    return out;
+  };
+  for (const room of ['hang-chill', 'hang-gaming-1', 'room-1']) {
+    const fresh = freshWeather(room);
+    const now = spells(fresh, 120);
+    const before = legacy(fresh, 120);
+    assert.equal(now.length, before.length);
+    for (const [i, s] of now.entries()) {
+      const old = before[i]!;
+      assert.equal(s.kind === 'snow' ? 'smog' : s.kind, old.kind, `spell ${i} of ${room}`);
+      assert.equal(s.end, old.end);
+      // spells() samples every minute, so it sees the start up to a minute late
+      assert.ok(s.start >= old.start && s.start - old.start < 60_000);
+    }
+    const snow = now.filter((s) => s.kind === 'snow').length;
+    const smog = before.filter((s) => s.kind === 'smog').length;
+    assert.ok(snow > 0 && snow < smog, `${snow} of ${smog} smog spells snow in ${room}`);
+  }
+  // a stored snow spell loads and continues like any other
+  const snowing = { kind: 'snow' as const, until: 9 * DAY_MS + 0.4 * DAY_MS, nextStart: 9 * DAY_MS + 2.5 * DAY_MS, rng: 42 };
+  assert.deepEqual(parseRoomState({ clock: { timeMs: 1000, day: 10 }, weather: snowing }, 'r').weather, snowing);
+  assert.deepEqual(WEATHER_KINDS, ['clear', 'smog', 'drizzle', 'snow']);
 });
 
 test('weather: a long jump in time catches up in one advance; payload end in server time', () => {
@@ -139,7 +177,7 @@ test('state_json: a Phase A row ({ v: 1 }) or garbage loads as defaults; v4 roun
   assert.deepEqual(parseRoomState({ v: 1 }, 'room-1'), defaults);
   assert.deepEqual(parseRoomState({}, 'room-1'), defaults);
   assert.deepEqual(parseRoomState({
-    v: 2, lifetimeEarned: -5, unlockedDistricts: 'all', clock: { timeMs: 'noon', day: 0 }, weather: { kind: 'snow', until: null, nextStart: 1, rng: 1 }
+    v: 2, lifetimeEarned: -5, unlockedDistricts: 'all', clock: { timeMs: 'noon', day: 0 }, weather: { kind: 'hail', until: null, nextStart: 1, rng: 1 }
   }, 'room-1'), defaults);
   // A spell without an end (or clear with one) is inconsistent: reset.
   assert.deepEqual(parseRoomState({ weather: { kind: 'smog', until: null, nextStart: 1, rng: 1 } }, 'room-1').weather, freshWeather('room-1'));
