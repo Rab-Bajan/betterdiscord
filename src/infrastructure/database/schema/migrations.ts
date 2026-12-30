@@ -236,10 +236,25 @@ const ADMIN_SQL = `
 /** Admin roles, sanctions, last-seen and the audit log; AccessPolicy also applies it to the shared legacy connection. */
 export const ADMIN_MIGRATION: Migration = execStep('admin', ADMIN_SQL);
 
+/** Shared decks of the voice channels; the slides module also applies it to the shared legacy connection. */
+export const SLIDES_MIGRATION: Migration = execStep('slides', `
+  CREATE TABLE IF NOT EXISTS slide_decks (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    file_url TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    rev INTEGER NOT NULL,
+    state_json TEXT NOT NULL
+  );
+`);
+
 /** Tables (and their indexes) that exist only in the new schema, never in legacy database.js. */
 export const NON_LEGACY_TABLES: readonly string[] = Object.freeze([
   'miskolc_rooms', 'miskolc_player_stats', 'miskolc_world_structures',
-  'account_roles', 'account_sanctions', 'account_last_seen', 'admin_audit_log'
+  'account_roles', 'account_sanctions', 'account_last_seen', 'admin_audit_log',
+  'slide_decks'
 ]);
 
 /** Schema steps in the exact order database.js applies them, then the additions without a legacy counterpart. */
@@ -265,5 +280,6 @@ export const MIGRATIONS: readonly Migration[] = [
   execStep('phobia', PHOBIA_SQL),
   MISKOLC_SWEEPERS_MIGRATION,
   MISKOLC_STATS_JSON_MIGRATION,
-  ADMIN_MIGRATION
+  ADMIN_MIGRATION,
+  SLIDES_MIGRATION
 ];

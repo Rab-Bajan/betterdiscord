@@ -9,6 +9,7 @@ import { chessModule } from './chess/chessModule.ts';
 import { codeEditorModule } from './codeEditor/codeEditorModule.ts';
 import { dmModule } from './dm/dmModule.ts';
 import { radioModule } from './radio/radioModule.ts';
+import { slidesModule } from './slides/slidesModule.ts';
 import { speedTestModule } from './speedTest/speedTestModule.ts';
 import { sweepersModule } from './sweepers/sweepersModule.ts';
 import { voiceModule } from './voice/voiceModule.ts';
@@ -18,8 +19,8 @@ import { whiteboardModule } from './whiteboard/whiteboardModule.ts';
 /**
  * Modules rewritten in TypeScript, each proven against the legacy handler by the golden
  * test. The Application mounts these by default; every module not listed here still runs
- * its legacy handler behind a LegacyModuleAdapter. `sweepers` and `radio` have no legacy
- * handler (they are mounted only from here).
+ * its legacy handler behind a LegacyModuleAdapter. `sweepers`, `radio` and `slides` have no
+ * legacy handler (they are mounted only from here).
  */
 export const MIGRATED_MODULES: ModuleOverrides = Object.freeze({
   casino: casinoModule,
@@ -36,5 +37,6 @@ export const MIGRATED_MODULES: ModuleOverrides = Object.freeze({
   auth: authModule,
   admin: adminModule,
   sweepers: sweepersModule,
-  radio: radioModule
+  radio: radioModule,
+  slides: slidesModule
 });

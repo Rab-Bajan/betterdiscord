@@ -31,7 +31,7 @@ test('boots with the startup line and one controller per module, in server.js or
   for (const { name, source } of t.app.mountedModules) assert.equal(source, migrated.has(name) ? 'override' : 'legacy', name);
   assert.deepEqual([...LEGACY_MODULE_ORDER], [
     'casino', 'watchParty', 'chess', 'codeEditor', 'dm', 'browser', 'call', 'chat', 'whiteboard',
-    'game', 'empire', 'phobia', 'speedTest', 'voice', 'auth', 'admin', 'sweepers', 'radio'
+    'game', 'empire', 'phobia', 'speedTest', 'voice', 'auth', 'admin', 'sweepers', 'radio', 'slides'
   ]);
 });
 
