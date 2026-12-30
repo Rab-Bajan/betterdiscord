@@ -107,6 +107,16 @@ export class PayloadReader {
     return raw;
   }
 
+  /** Optional finite number within the inclusive bounds; absent/null → `undefined`. */
+  optionalNumber(key: string, options: { min?: number; max?: number } = {}): number | undefined {
+    const raw = this.#raw(key);
+    if (raw === undefined) return undefined;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) throw this.#fail(key, 'type', 'must be a finite number');
+    if (options.min !== undefined && raw < options.min) throw this.#fail(key, 'range', `must be >= ${options.min}`);
+    if (options.max !== undefined && raw > options.max) throw this.#fail(key, 'range', `must be <= ${options.max}`);
+    return raw;
+  }
+
   /** Optional boolean; absent/null → `fallback`. Truthy non-booleans are rejected. */
   optionalBoolean(key: string): boolean | undefined;
   optionalBoolean(key: string, fallback: boolean): boolean;

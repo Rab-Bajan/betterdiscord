@@ -21,6 +21,7 @@ const EXPECTED_TABLES = [
   'miskolc_world_structures',
   'phobia_match_history',
   'phobia_profiles',
+  'slide_decks',
   'sqlite_sequence'
 ];
 
@@ -119,7 +120,8 @@ test('migrations are listed in legacy order, additions last', () => {
       'phobia',
       'miskolc_sweepers',
       'miskolc_player_stats.stats_json',
-      'admin'
+      'admin',
+      'slides'
     ]
   );
 });
